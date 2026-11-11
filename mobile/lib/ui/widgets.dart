@@ -258,7 +258,57 @@ class ErrorLine extends StatelessWidget {
 
 String fmtNum(double v, [int digits = 0]) => v.toStringAsFixed(digits);
 
-double? parseNum(String s) => double.tryParse(s.trim().replaceAll(',', '.'));
+double? parseNum(String s) => double.tryParse(s.trim().replaceAll(',', '.').replaceAll('½', '.5').replaceAll(RegExp(r'^\.'), '0.'));
+
+/// Amounts of spoons, ladles and units: 0.5 → "½", 1.5 → "1½", 2 → "2", 1.25 → "1.25".
+String fmtAmount(double v) {
+  final whole = v.truncate();
+  final rest = v - whole;
+  if (rest.abs() < 1e-9) return '$whole';
+  if ((rest - 0.5).abs() < 1e-9) return whole == 0 ? '½' : '$whole½';
+  return v.toStringAsFixed(2).replaceAll(RegExp(r'0+$'), '');
+}
+
+/// A number box with large − and + buttons, so nobody has to type "0.5". [step] is 0.5 for spoons and units, 10 for grams.
+class AmountStepper extends StatelessWidget {
+  const AmountStepper({super.key, required this.controller, required this.step, required this.onChanged, this.label, this.suffix});
+  final TextEditingController controller;
+  final double step;
+  final ValueChanged<double> onChanged;
+  final String? label, suffix;
+
+  void _bump(int direction) {
+    final current = parseNum(controller.text) ?? 0;
+    final next = ((current / step).round() + direction) * step;
+    if (next < step) return; // never zero or less
+    controller.text = fmtAmount(next);
+    onChanged(next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.watch<Session>();
+    return Row(
+      children: [
+        IconButton.filledTonal(tooltip: t.t('amountLess'), icon: const Icon(Icons.remove), onPressed: () => _bump(-1)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: TextField(
+            controller: controller,
+            textAlign: TextAlign.center,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(labelText: label, suffixText: suffix),
+            onChanged: (v) {
+              if (parseNum(v) case final n?) onChanged(n);
+            },
+          ),
+        ),
+        const SizedBox(width: 8),
+        IconButton.filledTonal(tooltip: t.t('amountMore'), icon: const Icon(Icons.add), onPressed: () => _bump(1)),
+      ],
+    );
+  }
+}
 
 /// Text size, high contrast and bigger buttons. Used in Settings and (text size only) on the first screen.
 class DisplayControls extends StatelessWidget {

@@ -75,6 +75,12 @@ public class MealSuggestionApiTests(LumaApiFactory api) : IAsyncLifetime
 
     private static JsonElement Find(JsonElement r, string id) => r.GetProperty("suggestions").EnumerateArray().Single(s => s.GetProperty("id").GetString() == id);
 
+    private static string Measured(JsonElement suggestion, string name)
+    {
+        var i = suggestion.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("name").GetString() == name);
+        return $"{i.GetProperty("quantity").GetDouble()} × {i.GetProperty("measure").GetString()} = {i.GetProperty("grams").GetDouble()} g";
+    }
+
     private static Dictionary<string, double> Grams(JsonElement suggestion) =>
         suggestion.GetProperty("items").EnumerateArray().ToDictionary(i => i.GetProperty("name").GetString()!, i => i.GetProperty("grams").GetDouble());
 
@@ -89,18 +95,18 @@ public class MealSuggestionApiTests(LumaApiFactory api) : IAsyncLifetime
         Assert.Contains("pf-frango", Ids(lunch));
         Assert.DoesNotContain("pao-queijo-minas", Ids(lunch));             // breakfast only
 
-        // Base plate is ~400 kcal, so portions grow to the 1.5× limit; olive oil stays a fixed teaspoon.
+        // Base plate is ~400 kcal, so portions grow to the 1.5× limit (150 g rice, 120 g beans, 150 g chicken), then are
+        // rounded to kitchen measures people can use without a scale.
         var plate = Find(lunch, "pf-frango");
         Assert.Equal("Rice, beans, grilled chicken and salad", plate.GetProperty("name").GetString());
-        var grams = Grams(plate);
-        Assert.Equal(150, grams["White rice"]);
-        Assert.Equal(120, grams["Pinto beans (carioca)"]);
-        Assert.Equal(150, grams["Grilled chicken breast"]);
-        Assert.Equal(5, grams["Olive oil"]);
+        Assert.Equal("3.5 × serving spoon = 157.5 g", Measured(plate, "White rice"));
+        Assert.Equal("1 × ladle = 100 g", Measured(plate, "Pinto beans (carioca)"));
+        Assert.Equal("1.5 × fillet = 150 g", Measured(plate, "Grilled chicken breast"));
+        Assert.Equal("1 × teaspoon = 4 g", Measured(plate, "Olive oil"));
         Assert.All(plate.GetProperty("items").EnumerateArray(), i =>
         {
             Assert.Equal("TACO (NEPA/UNICAMP, Brasil)", i.GetProperty("source").GetString());
-            Assert.Equal(0, i.GetProperty("grams").GetDouble() % 5);
+            Assert.Equal(JsonValueKind.String, i.GetProperty("measure").ValueKind); // every food of this plate has a household measure
         });
         var kcal = plate.GetProperty("totals").GetProperty("calories").GetDouble();
         Assert.InRange(kcal, 550, 823);
@@ -201,6 +207,9 @@ public class MealSuggestionApiTests(LumaApiFactory api) : IAsyncLifetime
         var expected = shown.GetProperty("items").EnumerateArray().ToArray();
         Assert.Equal(expected.Select(i => i.GetProperty("foodName").GetString()), items.Select(i => i.GetProperty("foodName").GetString()));
         Assert.Equal(expected.Select(i => i.GetProperty("grams").GetDouble()), items.Select(i => i.GetProperty("grams").GetDouble()));
+        // Saved in the measure shown, so the Today screen says "1 × ladle (100 g)".
+        Assert.Equal(expected.Select(i => i.GetProperty("measure").GetString()), items.Select(i => i.GetProperty("portionDescription").GetString()));
+        Assert.All(items, i => Assert.Equal("Portion", i.GetProperty("unit").GetString()));
         Assert.Equal(shown.GetProperty("totals").GetProperty("calories").GetDouble(), saved.GetProperty("meal").GetProperty("totals").GetProperty("calories").GetDouble(), 0.5);
 
         var day = await c.GetFromJsonAsync<JsonElement>($"/api/meals/daily?date={date:yyyy-MM-dd}", LumaApiFactory.Json);
@@ -217,5 +226,77 @@ public class MealSuggestionApiTests(LumaApiFactory api) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await vegetarian.PostAsJsonAsync("/api/meals/suggestions/no-such-meal/log", body, LumaApiFactory.Json)).StatusCode);
         // A breakfast suggestion can't be logged as lunch.
         Assert.Equal(HttpStatusCode.NotFound, (await vegetarian.PostAsJsonAsync("/api/meals/suggestions/cuscuz-ovo/log", body, LumaApiFactory.Json)).StatusCode);
+    }
+
+    private async Task<Guid> TacoFoodAsync(string tacoId)
+    {
+        await using var db = api.CreateDbContext();
+        return await db.Foods.Where(f => f.FoodSourceId == FoodSources.TacoId && f.SourceFoodId == tacoId).Select(f => f.Id).SingleAsync();
+    }
+
+    [Fact]
+    public async Task Foods_OfferSpoonsAndLadles_InTheUsersLanguage()
+    {
+        await ImportSuggestionFoodsAsync();
+        var c = await api.NewUserAsync(language: "pt-BR");
+        var beans = await Body(await c.GetAsync($"/api/foods/{await TacoFoodAsync("561")}"));
+        var portions = beans.GetProperty("portions").EnumerateArray().ToArray();
+        var ladle = portions.Single(p => p.GetProperty("description").GetString() == "concha");
+        Assert.Equal(100, ladle.GetProperty("amountInBaseUnit").GetDouble());
+        Assert.True(ladle.GetProperty("isEstimate").GetBoolean());
+        Assert.True(ladle.GetProperty("isDefault").GetBoolean());
+        Assert.Contains(portions, p => p.GetProperty("description").GetString() == "colher de sopa");
+
+        // Search results carry them too, in English for English users.
+        var en = await api.NewUserAsync();
+        var found = (await Body(await en.GetAsync($"/api/foods/search?q={Uri.EscapeDataString("feijão carioca cozido")}"))).EnumerateArray()
+            .Single(f => f.GetProperty("name").GetString() == "Feijão, carioca, cozido");
+        Assert.Contains(found.GetProperty("portions").EnumerateArray(), p => p.GetProperty("description").GetString() == "ladle");
+    }
+
+    [Fact]
+    public async Task LoggingInSpoons_SavesTheGramsAndTheMeasure()
+    {
+        await ImportSuggestionFoodsAsync();
+        var c = await api.NewUserAsync(language: "pt-BR");
+        var rice = await TacoFoodAsync("3");
+        var food = await Body(await c.GetAsync($"/api/foods/{rice}"));
+        var tablespoon = food.GetProperty("portions").EnumerateArray().Single(p => p.GetProperty("description").GetString() == "colher de sopa").GetProperty("id").GetGuid();
+
+        var saved = await Body(await c.PostAsJsonAsync("/api/meals", new
+        {
+            date = api.Clock.Today, mealType = "Lunch",
+            items = new[] { new { foodId = rice, quantity = 4, unit = "Portion", portionId = tablespoon } },
+        }, LumaApiFactory.Json));
+        var item = saved.GetProperty("meal").GetProperty("items").EnumerateArray().Single();
+        Assert.Equal(100, item.GetProperty("grams").GetDouble());                  // 4 × 25 g
+        Assert.Equal("colher de sopa", item.GetProperty("portionDescription").GetString());
+        Assert.Equal(128, Math.Round(item.GetProperty("calories").GetDouble()));     // TACO: 128 kcal per 100 g
+
+        // Changing the amount on the Today screen keeps working with the measure.
+        var updated = await Body(await c.PatchAsJsonAsync($"/api/meals/items/{item.GetProperty("id").GetGuid()}",
+            new { quantity = 2, unit = "Portion", portionId = tablespoon }, LumaApiFactory.Json));
+        Assert.Equal(50, updated.GetProperty("grams").GetDouble());
+
+        // The Today screen sends only the new count: the same measure is kept.
+        var counted = await Body(await c.PatchAsJsonAsync($"/api/meals/items/{item.GetProperty("id").GetGuid()}", new { quantity = 3 }, LumaApiFactory.Json));
+        Assert.Equal(75, counted.GetProperty("grams").GetDouble());
+        Assert.Equal(3, counted.GetProperty("quantity").GetDouble());
+        Assert.Equal("colher de sopa", counted.GetProperty("portionDescription").GetString());
+    }
+
+    [Fact]
+    public async Task AMeasureFromAnotherFood_IsRejected()
+    {
+        await ImportSuggestionFoodsAsync();
+        var c = await api.NewUserAsync();
+        var beansLadle = (await Body(await c.GetAsync($"/api/foods/{await TacoFoodAsync("561")}"))).GetProperty("portions").EnumerateArray()
+            .Single(p => p.GetProperty("description").GetString() == "ladle").GetProperty("id").GetGuid();
+        var r = await c.PostAsJsonAsync("/api/meals", new
+        {
+            date = api.Clock.Today, mealType = "Lunch",
+            items = new[] { new { foodId = await TacoFoodAsync("3"), quantity = 1, unit = "Portion", portionId = beansLadle } },
+        }, LumaApiFactory.Json);
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
     }
 }

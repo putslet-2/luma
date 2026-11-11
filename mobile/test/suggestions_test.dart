@@ -21,8 +21,11 @@ Map<String, dynamic> _plate(String language) => {
       'name': language == 'en' ? 'White rice' : 'Arroz branco',
       'foodName': 'Arroz, tipo 1, cozido',
       'source': 'TACO',
-      'grams': 150,
-      'calories': 192,
+      'grams': 157.5,
+      'calories': 202,
+      'quantity': 3.5,
+      'measure': language == 'en' ? 'serving spoon' : 'colher de servir',
+      'portionId': 'p1',
     },
     {
       'foodId': 'b',
@@ -105,7 +108,7 @@ void main() {
     expect(server.calls.first.$2, '/api/meals/suggestions');
     expect(find.textContaining('sized for your lunch — about 823 kcal'), findsOneWidget);
     expect(find.text('Rice, beans, grilled chicken and salad'), findsOneWidget);
-    expect(find.text('150 g · White rice'), findsOneWidget);
+    expect(find.text('3½ × serving spoon · White rice (≈157.5 g)'), findsOneWidget); // no scale needed
     expect(find.text('120 g · Pinto beans (carioca)'), findsOneWidget);
     expect(find.text('523 kcal · 55 g protein'), findsOneWidget);
     await tester.ensureVisible(find.text('Add this meal'));
@@ -163,7 +166,7 @@ void main() {
   testWidgets('in Portuguese', (tester) async {
     await _pump(tester, _Server(language: 'pt-BR'), _panel());
     expect(find.textContaining('no tamanho do seu almoço'), findsOneWidget);
-    expect(find.text('150 g · Arroz branco'), findsOneWidget);
+    expect(find.text('3½ × colher de servir · Arroz branco (≈157.5 g)'), findsOneWidget);
     expect(find.text('523 kcal · 55 g de proteína'), findsOneWidget);
     expect(find.text('Adicionar esta refeição'), findsOneWidget);
   });

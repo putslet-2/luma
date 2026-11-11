@@ -246,7 +246,9 @@ public static class PortionCalculator
     {
         if (portions.Count == 0) return null;
         if (string.IsNullOrWhiteSpace(description)) return portions.Count == 1 ? portions[0] : null;
-        var words = description.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => w.TrimEnd('s')).ToArray();
+        // Ignore numbers and short words ("1", "de", "of"), which would match any portion ("colher de sopa").
+        var words = description.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Where(w => w.Length > 2 && !w.All(char.IsDigit)).Select(w => w.TrimEnd('s')).ToArray();
         return portions
             .Select(p => (p, score: words.Count(w => p.Description.Contains(w, StringComparison.OrdinalIgnoreCase))))
             .Where(x => x.score > 0)

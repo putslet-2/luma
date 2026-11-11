@@ -188,7 +188,7 @@ public sealed class MealLoggingService(
             // Source tiers: Europe/Brazil tables and the user's own foods, then Open Food Facts, then USDA.
             // A lower tier is only considered when no higher tier has a relevant match (≥ 0.6).
             .OrderBy(x => x.match >= 0.6 ? Tier(x.food, userId) : 9).ThenByDescending(x => x.score).ThenBy(x => x.food.Name.Length).Take(5).ToList();
-        var candidates = ranked.Select(x => FoodService.ToResponse(x.food)).ToList();
+        var candidates = ranked.Select(x => FoodService.ToResponse(x.food, language)).ToList();
 
         DraftItem Item(DraftItemStatus status, FoodResponse? food = null, Guid? portionId = null, double? baseAmount = null, NutritionTotals? n = null) =>
             new(v.Name, v.Quantity, v.Unit, v.PortionDescription, v.CookingMethod, v.Confidence, v.QuantityMin, v.QuantityMax, isEstimate,
@@ -197,8 +197,12 @@ public sealed class MealLoggingService(
         if (ranked.Count == 0 || ranked[0].match < 0.6) return Item(DraftItemStatus.ChooseFood);
 
         var best = await foods.GetFoodAsync(userId, ranked[0].food.Id, ct); // loads standard portions
-        var bestResponse = FoodService.ToResponse(best);
-        var options = best.Portions.Select(p => new PortionOption(p.Id, p.Description, p.AmountInBaseUnit)).ToList();
+        var bestResponse = FoodService.ToResponse(best, language);
+        // Household measures are matched in both languages ("2 colheres de sopa", "2 tablespoons").
+        var other = portuguese ? "en" : "pt-BR";
+        var options = bestResponse.Portions.Select(p => new PortionOption(p.Id, p.Description, p.AmountInBaseUnit))
+            .Concat(FoodService.PortionsFor(best, other).Where(p => p.IsEstimate).Select(p => new PortionOption(p.Id, p.Description, p.AmountInBaseUnit)))
+            .ToList();
         var portion = v.Unit == QuantityUnit.Portion ? PortionCalculator.MatchPortion(options, v.PortionDescription) : null;
         var amount = PortionCalculator.ToBaseAmount(best.BaseUnit, v.Quantity, v.Unit, portion);
         if (amount.BaseAmount is null && v.Unit == QuantityUnit.Portion && portion is null && v.EstimatedGrams is { } grams)

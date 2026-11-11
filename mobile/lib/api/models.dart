@@ -36,10 +36,19 @@ class Totals {
 }
 
 class Portion {
-  Portion.fromJson(Map<String, dynamic> j) : id = j['id'] as String, description = j['description'] as String, amount = _d(j['amountInBaseUnit'])!;
+  Portion.fromJson(Map<String, dynamic> j)
+    : id = j['id'] as String,
+      description = j['description'] as String,
+      amount = _d(j['amountInBaseUnit'])!,
+      isEstimate = j['isEstimate'] as bool? ?? false,
+      isDefault = j['isDefault'] as bool? ?? false;
   final String id;
   final String description;
   final double amount;
+
+  /// A household measure (spoon, ladle, unit…): a typical weight, shown with "≈".
+  final bool isEstimate;
+  final bool isDefault;
 }
 
 class Food {
@@ -67,6 +76,9 @@ class Food {
   bool get isLiquid => baseUnit == 'Millilitre';
   String get baseSymbol => isLiquid ? 'ml' : 'g';
   String get displayName => brand == null ? name : '$name ($brand)';
+
+  /// The portion to suggest first: the database's serving, else the usual household measure ("1 concha").
+  Portion? get defaultPortion => portions.where((p) => p.isDefault).firstOrNull ?? portions.firstOrNull;
 
   /// Nutrition for an amount in the base unit, from the database's per-100 values.
   Totals forAmount(double base) {

@@ -9,7 +9,9 @@ namespace Luma.Api.Application;
 
 public sealed record NutrientsPer100g(double? EnergyKcal, double? Protein, double? Carbohydrate, double? Fat, double? Fibre);
 
-public sealed record PortionResponse(Guid Id, string Description, double AmountInBaseUnit);
+/// <param name="IsEstimate">A household measure (spoon, ladle, unit…): its weight is a typical value, not measured.</param>
+/// <param name="IsDefault">The portion to suggest first when the user picks this food.</param>
+public sealed record PortionResponse(Guid Id, string Description, double AmountInBaseUnit, bool IsEstimate = false, bool IsDefault = false);
 
 public sealed record FoodResponse(
     Guid Id, string Name, string? AlternateName, string? Brand, string Source, string SourceCode, bool IsVerifiedSource, string? Attribution,
@@ -157,8 +159,8 @@ public sealed class FoodService(LumaDbContext db, IEnumerable<IFoodDataProvider>
     public static double Match(string query, Food f) =>
         Math.Max(FoodMatcher.Score(query, f.Name, f.Brand), f.AlternateName is { } alt ? FoodMatcher.Score(query, alt, f.Brand) : 0);
 
-    public async Task<IReadOnlyList<FoodResponse>> SearchAsync(Guid userId, string query, CancellationToken ct) =>
-        (await SearchFoodsAsync(userId, query, ct)).Select(ToResponse).ToList();
+    public async Task<IReadOnlyList<FoodResponse>> SearchAsync(Guid userId, string query, CancellationToken ct, string language = "en") =>
+        (await SearchFoodsAsync(userId, query, ct)).Select(f => ToResponse(f, language)).ToList();
 
     /// <summary>
     /// Local candidates: foods containing the query's main word (its first term) in the name, alternate-language
@@ -309,23 +311,40 @@ public sealed class FoodService(LumaDbContext db, IEnumerable<IFoodDataProvider>
 
     public static double? Nutrient(Food f, NutrientKind k) => f.Nutrients.SingleOrDefault(n => n.Nutrient == k)?.AmountPer100g;
 
-    public static FoodResponse ToResponse(Food f) => new(
+    /// <summary>
+    /// The database's own portions (smallest first), then household measures (spoons, ladles, units) for foods we
+    /// recognise, so people without a kitchen scale can log what they ate. One of them is marked as the default.
+    /// </summary>
+    public static IReadOnlyList<PortionResponse> PortionsFor(Food f, string language)
+    {
+        var stored = f.Portions.OrderBy(p => p.AmountInBaseUnit).Select((p, i) => new PortionResponse(p.Id, p.Description, p.AmountInBaseUnit, false, i == 0));
+        var household = HouseholdMeasures.For(f.Name, f.AlternateName, f.BaseUnit)
+            // Not a second "glass" next to the food's own "1 glass (300 ml)".
+            .Where(m => !f.Portions.Any(p => p.Description.Contains(HouseholdMeasures.Name(m.Measure, language), StringComparison.OrdinalIgnoreCase)))
+            .Select(m => new PortionResponse(HouseholdMeasures.Id(f.Id, m.Measure), HouseholdMeasures.Name(m.Measure, language), m.Amount, true,
+                m.IsDefault && f.Portions.Count == 0));
+        return [.. stored, .. household];
+    }
+
+    public static FoodResponse ToResponse(Food f) => ToResponse(f, "en");
+
+    public static FoodResponse ToResponse(Food f, string language) => new(
         f.Id, f.Name, f.AlternateName, f.Brand, f.Source?.Name ?? "", f.Source?.Code ?? "", f.Source?.IsVerified == true, f.Source?.Attribution,
         f.BaseUnit, f.Barcode, f.ServingSizeGrams, f.ServingDescription,
         new NutrientsPer100g(Nutrient(f, NutrientKind.EnergyKcal), Nutrient(f, NutrientKind.Protein), Nutrient(f, NutrientKind.Carbohydrate),
             Nutrient(f, NutrientKind.Fat), Nutrient(f, NutrientKind.Fibre)),
-        f.Portions.OrderBy(p => p.AmountInBaseUnit).Select(p => new PortionResponse(p.Id, p.Description, p.AmountInBaseUnit)).ToList());
+        PortionsFor(f, language));
 }
 
 /// <summary>The single save path for meals: manual search, text and photo logging all end here.</summary>
 public sealed class MealService(LumaDbContext db, FoodService foods, IPhotoStore photos, IAuditLog audit, TimeProvider clock)
 {
-    public async Task<SaveMealResponse> AddAsync(Guid userId, CreateMealRequest r, CancellationToken ct)
+    public async Task<SaveMealResponse> AddAsync(Guid userId, CreateMealRequest r, CancellationToken ct, string language = "en")
     {
         if (r.IdempotencyKey is { } key && await ReplayAsync(userId, key, ct) is { } replay) return replay;
 
         var built = new List<MealItem>();
-        foreach (var item in r.Items) built.Add(await BuildItemAsync(userId, item, ct));
+        foreach (var item in r.Items) built.Add(await BuildItemAsync(userId, item, language, ct));
 
         MealPhoto? photo = null;
         if (r.PhotoId is { } photoId)
@@ -402,15 +421,22 @@ public sealed class MealService(LumaDbContext db, FoodService foods, IPhotoStore
         photo.ImageDeletedAt ??= clock.GetUtcNow();
     }
 
-    public async Task<MealItemResponse> UpdateItemAsync(Guid userId, Guid itemId, UpdateMealItemRequest r, CancellationToken ct)
+    public async Task<MealItemResponse> UpdateItemAsync(Guid userId, Guid itemId, UpdateMealItemRequest r, CancellationToken ct, string language = "en")
     {
         var item = await FindItemAsync(userId, itemId, ct);
         if (r.Quantity is not null || r.Grams is not null || r.PortionId is not null)
         {
             var food = item.FoodId is { } id ? await db.Foods.Include(f => f.Nutrients).Include(f => f.Portions).SingleOrDefaultAsync(f => f.Id == id, ct) : null;
-            if (food is not null && !item.IsUserCorrected && r.CorrectedValues is null)
+            if (food is not null && !item.IsUserCorrected && r.CorrectedValues is null && r.PortionId is null && r.Grams is null
+                && (r.Unit ?? item.QuantityUnit) == QuantityUnit.Portion && item.QuantityUnit == QuantityUnit.Portion && r.Quantity is { } count && item.Quantity > 0)
             {
-                var (baseAmount, quantity, unit, portion) = ResolveAmount(food, r.Quantity, r.Unit ?? item.QuantityUnit, r.PortionId, r.Grams);
+                // "3 instead of 2 tablespoons": same measure, so keep its weight and description.
+                ApplyFromFood(item, food, Math.Round(item.Grams / item.Quantity * count, 2));
+                item.Quantity = count;
+            }
+            else if (food is not null && !item.IsUserCorrected && r.CorrectedValues is null)
+            {
+                var (baseAmount, quantity, unit, portion) = ResolveAmount(food, r.Quantity, r.Unit ?? item.QuantityUnit, r.PortionId, r.Grams, language);
                 ApplyFromFood(item, food, baseAmount);
                 (item.Quantity, item.QuantityUnit, item.PortionDescription) = (quantity, unit, portion);
             }
@@ -473,11 +499,11 @@ public sealed class MealService(LumaDbContext db, FoodService foods, IPhotoStore
         await db.SaveChangesAsync(ct);
     }
 
-    private async Task<MealItem> BuildItemAsync(Guid userId, MealItemRequest r, CancellationToken ct)
+    private async Task<MealItem> BuildItemAsync(Guid userId, MealItemRequest r, string language, CancellationToken ct)
     {
         if (r.FoodId is not { } foodId) throw new ApiException(400, "food_id_required");
         var food = await foods.GetFoodAsync(userId, foodId, ct);
-        var (baseAmount, quantity, unit, portion) = ResolveAmount(food, r.Quantity, r.Unit, r.PortionId, r.Grams);
+        var (baseAmount, quantity, unit, portion) = ResolveAmount(food, r.Quantity, r.Unit, r.PortionId, r.Grams, language);
 
         var item = new MealItem
         {
@@ -505,7 +531,7 @@ public sealed class MealService(LumaDbContext db, FoodService foods, IPhotoStore
 
     /// <summary>Resolves the requested amount to the food's base unit via the pure <see cref="PortionCalculator"/>.</summary>
     private static (double BaseAmount, double Quantity, QuantityUnit Unit, string? Portion) ResolveAmount(
-        Food food, double? quantity, QuantityUnit? unit, Guid? portionId, double? legacyGrams)
+        Food food, double? quantity, QuantityUnit? unit, Guid? portionId, double? legacyGrams, string language)
     {
         if (quantity is null && legacyGrams is { } g)
         {
@@ -515,7 +541,7 @@ public sealed class MealService(LumaDbContext db, FoodService foods, IPhotoStore
 
         if (quantity is not { } q) throw new ApiException(400, "quantity_required");
         var u = unit ?? (food.BaseUnit == BaseUnit.Millilitre ? QuantityUnit.Millilitre : QuantityUnit.Gram);
-        var portion = portionId is { } pid ? food.Portions.SingleOrDefault(p => p.Id == pid) : null;
+        var portion = portionId is { } pid ? FoodService.PortionsFor(food, language).FirstOrDefault(p => p.Id == pid) : null;
         if (portionId is not null && portion is null) throw new ApiException(400, "portion_not_found");
         var option = portion is null ? null : new PortionOption(portion.Id, portion.Description, portion.AmountInBaseUnit);
         var result = PortionCalculator.ToBaseAmount(food.BaseUnit, q, u, option);

@@ -102,7 +102,7 @@ class _LogMealScreenState extends State<LogMealScreen> with SingleTickerProvider
 
 /// A new review item for a food the user picked: one standard serving if the database has one, else 100 g/ml.
 DraftEntry draftForFood(Food food) {
-  final serving = food.portions.isNotEmpty ? food.portions.first : null;
+  final serving = food.defaultPortion;
   return DraftEntry(
     detectedName: food.name,
     food: food,
@@ -635,7 +635,7 @@ class _ConfirmMealScreenState extends State<ConfirmMealScreen> {
       item.food = food;
       item.isEstimate = item.isEstimate && item.unit != 'Portion';
       if (item.unit == 'Portion') {
-        item.portionId = food.portions.isNotEmpty ? food.portions.first.id : null;
+        item.portionId = food.defaultPortion?.id;
       } else if ((item.unit == 'Gram') == food.isLiquid) {
         item.unit = food.isLiquid ? 'Millilitre' : 'Gram';
       }
@@ -712,7 +712,7 @@ class _DraftItemCard extends StatefulWidget {
 }
 
 class _DraftItemCardState extends State<_DraftItemCard> {
-  late final _qty = TextEditingController(text: _fmt(widget.item.quantity));
+  late final _qty = TextEditingController(text: fmtAmount(widget.item.quantity));
 
   String _fmt(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
 
@@ -725,7 +725,6 @@ class _DraftItemCardState extends State<_DraftItemCard> {
     final units = <String, String>{
       if (food == null || !food.isLiquid) 'Gram': context.t('unitGram'),
       if (food == null || food.isLiquid) 'Millilitre': context.t('unitMillilitre'),
-      if (food != null && food.portions.isNotEmpty) 'Portion': context.t('unitPortion'),
     };
     final mismatch = food != null && !units.containsKey(item.unit) && item.unit != 'Portion';
 
@@ -762,50 +761,43 @@ class _DraftItemCardState extends State<_DraftItemCard> {
           Muted(context.t('chooseFood'), color: theme.colorScheme.error),
           FilledButton.tonal(onPressed: widget.onChooseFood, child: Text(context.t('chooseFood'))),
         ] else ...[
-          Row(
-            children: [
-              SizedBox(
-                width: 90,
-                child: TextField(
-                  controller: _qty,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(),
-                  onChanged: (v) {
-                    item.quantity = parseNum(v) ?? 0;
-                    item.isEstimate = false; // the user corrected the portion
-                    widget.onChanged();
-                  },
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: DropdownButton<String>(
-                  isExpanded: true,
-                  value: units.containsKey(item.unit) ? item.unit : null,
-                  hint: Text(food.baseSymbol),
-                  items: [for (final e in units.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
-                  onChanged: (u) {
-                    if (u == null) return;
-                    item.unit = u;
-                    item.isEstimate = false;
-                    if (u == 'Portion') item.portionId ??= food.portions.first.id;
-                    widget.onChanged();
-                  },
-                ),
-              ),
-            ],
+          AmountStepper(
+            controller: _qty,
+            step: item.unit == 'Portion' ? 0.5 : 10,
+            label: context.t('amount'),
+            onChanged: (v) {
+              item.quantity = v;
+              item.isEstimate = false; // the user corrected the portion
+              widget.onChanged();
+            },
           ),
-          if (item.unit == 'Portion' && food.portions.isNotEmpty)
-            DropdownButton<String>(
-              isExpanded: true,
-              value: item.portion?.id,
-              hint: Text(context.t('choosePortion')),
-              items: [for (final p in food.portions) DropdownMenuItem(value: p.id, child: Text('${p.description} (${_fmt(p.amount)} ${food.baseSymbol})'))],
-              onChanged: (id) {
-                item.portionId = id;
-                widget.onChanged();
-              },
-            ),
+          // One list: grams (or ml), then the food's portions and kitchen measures, e.g. "concha (≈100 g)".
+          DropdownButton<String>(
+            isExpanded: true,
+            value: item.unit == 'Portion' ? (item.portion == null ? null : 'P:${item.portion!.id}') : (units.containsKey(item.unit) ? item.unit : null),
+            hint: Text(context.t('choosePortion')),
+            items: [
+              for (final e in units.entries) DropdownMenuItem(value: e.key, child: Text(e.value)),
+              for (final p in food.portions)
+                DropdownMenuItem(value: 'P:${p.id}', child: Text('${p.description} (${p.isEstimate ? '≈' : ''}${_fmt(p.amount)} ${food.baseSymbol})')),
+            ],
+            onChanged: (v) {
+              if (v == null) return;
+              final before = item.baseAmount;
+              if (v.startsWith('P:')) {
+                if (item.unit != 'Portion') item.quantity = 1;
+                item.unit = 'Portion';
+                item.portionId = v.substring(2);
+              } else {
+                // From a measure back to grams: keep the same amount of food.
+                if (item.unit == 'Portion' && before != null) item.quantity = before.roundToDouble();
+                item.unit = v;
+              }
+              item.isEstimate = false;
+              _qty.text = fmtAmount(item.quantity);
+              widget.onChanged();
+            },
+          ),
           if (mismatch) Muted(context.t('unitMismatch', {'unit': food.baseSymbol}), color: theme.colorScheme.error),
           if (item.unit == 'Portion' && item.portion == null) Muted(context.t('choosePortion'), color: theme.colorScheme.error),
           if (item.isEstimate && item.quantityMin != null && item.quantityMax != null)

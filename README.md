@@ -56,11 +56,11 @@ The web port must be 8081 in development because that is the origin the API allo
 ### Test
 
 ```bash
-cd backend && dotnet test            # 319 unit tests + 129 integration tests (uses database luma_test)
+cd backend && dotnet test            # 358 unit tests + 132 integration tests (uses database luma_test)
 ```
 
 ```bash
-cd mobile && flutter analyze && flutter test   # 109 tests, incl. large-text layouts, screen-reader labels, contrast
+cd mobile && flutter analyze && flutter test   # 116 tests, incl. large-text layouts, screen-reader labels, contrast
 ```
 
 ## API
@@ -147,6 +147,22 @@ API: `GET /api/meals/recent-foods`, `POST /api/meals/repeat`, `GET/POST /api/fav
 `POST /api/favourites/{id}/log`, `DELETE /api/favourites/{id}`. Favourites are included in the data export and deleted
 with the account.
 
+## Spoons, ladles and cups (no scale needed)
+
+Most people don't own a kitchen scale, so common foods can be logged in household measures: colher de sopa/chá,
+colher de servir, escumadeira, concha, xícara, copo, pote, fatia, pedaço, unidade, folha, filé, bife, punhado.
+
+- When a food is picked, the amount starts at its usual measure (e.g. **1 concha** of beans, **1 escumadeira** of rice,
+  **1 unidade** of pão francês). One list switches between grams and the measures; big **−**/**+** buttons change the
+  amount by half a measure, so nobody has to type "0.5".
+- Weights are typical Brazilian home measures (`HouseholdMeasures` in `Luma.Nutrition`) and are shown as "≈ grams".
+  Foods are recognised by name in Portuguese or English; foods with no rule get no measure rather than a guess. Liquids
+  in ml always get copo/xícara/colher (standard volumes).
+- Meal ideas are given in measures too ("1½ × colher de sopa · Aveia (≈22.5 g)"), and are saved that way, so the
+  Today screen shows "1 × concha (100 g)". Changing the number of spoons on Today keeps the same measure.
+- Meal descriptions ("2 colheres de sopa de arroz") are matched to these measures as well.
+- The weights are approximate and haven't had a clinical review yet.
+
 ## Meal ideas (Brazilian)
 
 **Add food → Ideas** suggests everyday Brazilian meals for the meal being logged: pão francês with queijo minas, cuscuz
@@ -208,7 +224,7 @@ on a small phone with no overflow, plus the spoken labels and colour contrast.
 
 ## Not done yet / before production
 
-- Clinical review of `NutritionRules` and `WeeklyReviewRules`.
+- Clinical review of `NutritionRules`, `WeeklyReviewRules` and the household measure weights.
 - Production key management (Data Protection keys and JWT key in a vault), refresh tokens, email verification.
 - Privacy policy text, DPA with the AI provider, data-retention schedule, and a DPIA (GDPR Art. 35 — health data).
 - Push reminders, offline support, app icons/branding, store builds.

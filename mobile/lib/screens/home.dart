@@ -277,7 +277,7 @@ class _TodayScreenState extends State<TodayScreen> {
   String _amount(MealItem i) {
     final base = i.baseUnit == 'Millilitre' ? 'ml' : 'g';
     String n(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
-    return i.unit == 'Portion' ? '${n(i.quantity)} × ${i.portionDescription ?? ''} (${n(i.grams)} $base)' : '${n(i.grams)} $base';
+    return i.unit == 'Portion' ? '${fmtAmount(i.quantity)} × ${i.portionDescription ?? ''} (${n(i.grams)} $base)' : '${n(i.grams)} $base';
   }
 }
 
@@ -290,7 +290,7 @@ class EditItemSheet extends StatefulWidget {
 }
 
 class _EditItemSheetState extends State<EditItemSheet> {
-  late final _amount = TextEditingController(text: '${widget.item.unit == 'Portion' ? widget.item.quantity : widget.item.grams}');
+  late final _amount = TextEditingController(text: widget.item.unit == 'Portion' ? fmtAmount(widget.item.quantity) : fmtNum(widget.item.grams));
   bool _correct = false;
   late final _values = {
     'calories': TextEditingController(text: widget.item.totals.calories.round().toString()),
@@ -339,11 +339,7 @@ class _EditItemSheetState extends State<EditItemSheet> {
         children: [
           Text(item.foodName, style: Theme.of(context).textTheme.titleLarge),
           Muted(item.source),
-          TextField(
-            controller: _amount,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(labelText: context.t('editItem'), suffixText: unitLabel),
-          ),
+          AmountStepper(controller: _amount, step: item.unit == 'Portion' ? 0.5 : 10, label: context.t('editItem'), suffix: unitLabel, onChanged: (_) {}),
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
             controlAffinity: ListTileControlAffinity.leading,

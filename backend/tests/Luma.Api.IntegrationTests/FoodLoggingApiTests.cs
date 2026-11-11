@@ -380,7 +380,12 @@ public class FoodLoggingApiTests(LumaApiFactory api)
             baseUnit = "Millilitre", servingSize = 300, servingDescription = "1 glass",
         }, Json));
         Assert.False(food.GetProperty("isVerifiedSource").GetBoolean());
-        var portion = Assert.Single(food.GetProperty("portions").EnumerateArray());
+        var portions = food.GetProperty("portions").EnumerateArray().ToArray();
+        var portion = Assert.Single(portions, p => !p.GetProperty("isEstimate").GetBoolean());
         Assert.Equal(300, portion.GetProperty("amountInBaseUnit").GetDouble());
+        Assert.True(portion.GetProperty("isDefault").GetBoolean());
+        // Standard spoon and cup volumes are offered too, but not a second "glass" next to the user's own.
+        Assert.DoesNotContain(portions, p => p.GetProperty("description").GetString() == "glass");
+        Assert.Contains(portions, p => p.GetProperty("description").GetString() == "tablespoon");
     }
 }

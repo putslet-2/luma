@@ -86,7 +86,14 @@ class _SuggestionsPanelState extends State<SuggestionsPanel> {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(child: Text('${_n(i['grams'] as num)} g · ${i['name']}')),
+                      Expanded(
+                        child: Text(
+                          // "2 × colher de sopa · Arroz branco (≈50 g)" when there's a kitchen measure, else "150 g · Arroz branco".
+                          i['measure'] != null
+                              ? '${fmtAmount((i['quantity'] as num).toDouble())} × ${i['measure']} · ${i['name']} (≈${_n(i['grams'] as num)} g)'
+                              : '${_n(i['grams'] as num)} g · ${i['name']}',
+                        ),
+                      ),
                       const SizedBox(width: 8),
                       Muted('${(i['calories'] as num).round()} kcal'),
                     ],

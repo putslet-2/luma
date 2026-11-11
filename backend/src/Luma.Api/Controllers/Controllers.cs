@@ -90,11 +90,11 @@ public sealed class FoodsController(FoodService foods) : ControllerBase
 {
     /// <summary>Search by food name and/or brand.</summary>
     [HttpGet("search")]
-    public Task<IReadOnlyList<FoodResponse>> Search([FromQuery] string q, CancellationToken ct) => foods.SearchAsync(User.UserId(), q ?? "", ct);
+    public Task<IReadOnlyList<FoodResponse>> Search([FromQuery] string q, CancellationToken ct) => foods.SearchAsync(User.UserId(), q ?? "", ct, Request.Language());
 
     /// <summary>Food details including standard portions.</summary>
     [HttpGet("{id:guid}")]
-    public async Task<FoodResponse> Get(Guid id, CancellationToken ct) => FoodService.ToResponse(await foods.GetFoodAsync(User.UserId(), id, ct));
+    public async Task<FoodResponse> Get(Guid id, CancellationToken ct) => FoodService.ToResponse(await foods.GetFoodAsync(User.UserId(), id, ct), Request.Language());
 
     /// <summary>Packaged food by barcode (GTIN/UPC/EAN). Extension point for a future scanner.</summary>
     [HttpGet("barcode/{code}")]
@@ -131,7 +131,7 @@ public sealed class MealsController(MealService meals, MealLoggingService loggin
 
     /// <summary>Saves confirmed items (from search, text or photo). Send an IdempotencyKey to make retries safe.</summary>
     [HttpPost]
-    public Task<SaveMealResponse> Create(CreateMealRequest r, CancellationToken ct) => meals.AddAsync(User.UserId(), r, ct);
+    public Task<SaveMealResponse> Create(CreateMealRequest r, CancellationToken ct) => meals.AddAsync(User.UserId(), r, ct, Request.Language());
 
     /// <summary>"I ate 100 g rice and a grilled chicken breast" → a draft to review. Saves nothing.</summary>
     [HttpPost("parse-text"), EnableRateLimiting("ai")]
@@ -152,7 +152,7 @@ public sealed class MealsController(MealService meals, MealLoggingService loggin
         meals.HistoryAsync(User.UserId(), from, to, ct);
 
     [HttpPatch("items/{id:guid}")]
-    public Task<MealItemResponse> UpdateItem(Guid id, UpdateMealItemRequest r, CancellationToken ct) => meals.UpdateItemAsync(User.UserId(), id, r, ct);
+    public Task<MealItemResponse> UpdateItem(Guid id, UpdateMealItemRequest r, CancellationToken ct) => meals.UpdateItemAsync(User.UserId(), id, r, ct, Request.Language());
 
     [HttpDelete("items/{id:guid}")]
     public async Task<IActionResult> DeleteItem(Guid id, CancellationToken ct)

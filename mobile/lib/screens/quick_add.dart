@@ -11,7 +11,7 @@ String _n(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toStrin
 /// "1 × medium (118 g)" or "150 g".
 String amountText(String unit, double quantity, String? portion, double grams, String baseUnit) {
   final base = baseUnit == 'Millilitre' ? 'ml' : 'g';
-  return unit == 'Portion' ? '${_n(quantity)} × ${portion ?? ''} (${_n(grams)} $base)' : '${_n(grams)} $base';
+  return unit == 'Portion' ? '${fmtAmount(quantity)} × ${portion ?? ''} (${_n(grams)} $base)' : '${_n(grams)} $base';
 }
 
 /// Logging without searching: yesterday's meal, favourite meals and recent foods, each added in one tap.

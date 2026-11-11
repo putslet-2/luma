@@ -6,7 +6,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Luma.Api.Application;
 
-public sealed record SuggestionItemResponse(Guid FoodId, string Name, string FoodName, string Source, double Grams, double Calories);
+/// <param name="Quantity">How many of <paramref name="Measure"/> ("2" × "colher de sopa"); null when the food has no household measure.</param>
+/// <param name="PortionId">The household measure's portion id, used when the meal is added.</param>
+public sealed record SuggestionItemResponse(
+    Guid FoodId, string Name, string FoodName, string Source, double Grams, double Calories, double? Quantity = null, string? Measure = null, Guid? PortionId = null);
 
 public sealed record MealSuggestionResponse(string Id, string Name, IReadOnlyList<SuggestionItemResponse> Items, NutritionTotals Totals);
 
@@ -156,8 +159,10 @@ public sealed class MealSuggestionService(LumaDbContext db, MealService meals)
             Date = r.Date,
             MealType = r.MealType,
             IdempotencyKey = r.IdempotencyKey,
-            Items = built.Items.Select(i => new MealItemRequest { FoodId = i.FoodId, Grams = i.Grams, EntryMethod = EntryMethod.Suggestion }).ToList(),
-        }, ct);
+            Items = built.Items.Select(i => i.PortionId is { } portion
+                ? new MealItemRequest { FoodId = i.FoodId, Quantity = i.Quantity, Unit = QuantityUnit.Portion, PortionId = portion, EntryMethod = EntryMethod.Suggestion }
+                : new MealItemRequest { FoodId = i.FoodId, Grams = i.Grams, EntryMethod = EntryMethod.Suggestion }).ToList(),
+        }, ct, language);
     }
 
     private async Task<(double? Budget, Contains Excluded, bool CheckAllergies)> UserContextAsync(Guid userId, MealType mealType, CancellationToken ct)
@@ -225,6 +230,24 @@ public sealed class MealSuggestionService(LumaDbContext db, MealService meals)
             .ToDictionaryAsync(f => f.SourceFoodId, ct);
     }
 
+    /// <summary>
+    /// The household measure and count closest to <paramref name="grams"/>: halves of spoons, ladles, slices and larger
+    /// units (½ tomato), whole small units (3 Brazil nuts) and leaves. Counts above 4 are avoided when another measure fits.
+    /// </summary>
+    public static (Guid PortionId, string Measure, double Count, double Grams)? InMeasures(Food food, double grams, string language) =>
+        HouseholdMeasures.For(food.Name, food.AlternateName, food.BaseUnit)
+            .Select((m, order) =>
+            {
+                var step = m.Measure == Measure.Leaf || m.Measure == Measure.Unit && m.Amount < 40 ? 1.0 : 0.5;
+                var count = Math.Max(step, Math.Round(grams / m.Amount / step) * step);
+                var amount = Math.Round(count * m.Amount, 1);
+                var error = Math.Abs(amount - grams) / grams + (count > 4 ? 0.25 : 0);
+                return (m, count, amount, error, order);
+            })
+            .OrderBy(x => Math.Round(x.error, 3)).ThenBy(x => x.order)
+            .Select(x => ((Guid, string, double, double)?)(HouseholdMeasures.Id(food.Id, x.m.Measure), HouseholdMeasures.Name(x.m.Measure, language), x.count, x.amount))
+            .FirstOrDefault();
+
     /// <summary>Resizes the meal to the budget (within <see cref="MinScale"/>–<see cref="MaxScale"/>), rounding to 5 g. Null if a food is missing.</summary>
     private static MealSuggestionResponse? Build(SuggestedMeal meal, Dictionary<string, Food> foods, double? budget, string language)
     {
@@ -239,7 +262,12 @@ public sealed class MealSuggestionService(LumaDbContext db, MealService meals)
         var items = meal.Foods.Select(f =>
         {
             var food = foods[f.TacoId];
-            var grams = f.Fixed ? f.Grams : Math.Max(5, Math.Round(f.Grams * scale / 5) * 5);
+            var planned = f.Fixed ? f.Grams : f.Grams * scale;
+            // In spoons, ladles, slices or units when we know them (most people have no kitchen scale), else in 5 g steps.
+            if (InMeasures(food, planned, language) is { } m)
+                return (Food: food, Grams: m.Grams, Response: new SuggestionItemResponse(food.Id, pt ? f.Pt : f.En, food.Name, food.Source?.Name ?? "", m.Grams,
+                    Math.Round(Kcal(f, m.Grams)), m.Count, m.Measure, m.PortionId));
+            var grams = f.Fixed ? f.Grams : Math.Max(5, Math.Round(planned / 5) * 5);
             return (Food: food, Grams: grams, Response: new SuggestionItemResponse(food.Id, pt ? f.Pt : f.En, food.Name, food.Source?.Name ?? "", grams, Math.Round(Kcal(f, grams))));
         }).ToList();
 
