@@ -56,11 +56,11 @@ The web port must be 8081 in development because that is the origin the API allo
 ### Test
 
 ```bash
-cd backend && dotnet test            # 319 unit tests + 106 integration tests (uses database luma_test)
+cd backend && dotnet test            # 319 unit tests + 117 integration tests (uses database luma_test)
 ```
 
 ```bash
-cd mobile && flutter analyze && flutter test   # 80 tests, incl. large-text layouts, screen-reader labels, contrast
+cd mobile && flutter analyze && flutter test   # 100 tests, incl. large-text layouts, screen-reader labels, contrast
 ```
 
 ## API
@@ -131,6 +131,35 @@ targets are unchanged. Details in the assumptions doc, section 9.
 5. **Store listings**: privacy labels (no tracking; ads non-personalised), subscription terms, and the restore button
    (already in the paywall). iOS builds need CocoaPods installed.
 
+## Faster logging
+
+**Add food → Recent** (the first tab; new users start on Search instead):
+
+- **Same as yesterday**: adds every item from yesterday's meal of the same kind in one tap.
+- **Favourites**: tap ☆ on a meal on the Today screen to save it ("My usual breakfast"), then add it whole in one tap.
+- **Foods you often log**: the foods logged most in the last 60 days, with last time's amount; **+** adds it.
+- Values are copied exactly as logged before (including your own corrections), with no AI and nothing to review.
+  Each add shows **Undo** for a few seconds and is safe against double taps and retries.
+- **Scan barcode** (Search tab) reads EAN/UPC product barcodes with the camera and looks them up in Open Food Facts.
+  The camera image stays on the phone. If the camera isn't allowed or available, people can type the number.
+
+API: `GET /api/meals/recent-foods`, `POST /api/meals/repeat`, `GET/POST /api/favourites`,
+`POST /api/favourites/{id}/log`, `DELETE /api/favourites/{id}`. Favourites are included in the data export and deleted
+with the account.
+
+## Speak your meal
+
+**Add food → Describe → Speak your meal**: say what you ate ("two slices of bread with cheese and a coffee with milk");
+the words appear in the text box as you speak. Check or fix the text, then tap **Find foods** as usual.
+
+- The phone (or browser) turns speech into text, on the phone itself when it can. Luma never receives audio, only the
+  text you send, so it works and costs the same as typing a description.
+- Listens in English or Brazilian Portuguese, following the app language. Stops after 4 seconds of silence or when you
+  tap **Stop listening**. Spoken words are added after anything already typed.
+- If the microphone isn't allowed, nothing was heard, or the phone can't recognise speech, the app says so and you can type.
+- Permissions: iOS `NSMicrophoneUsageDescription` and `NSSpeechRecognitionUsageDescription`; Android `RECORD_AUDIO`.
+  Not yet tried on a real phone.
+
 ## Forgot password
 
 Sign in → **Forgot password?** → type your email → Luma emails a one-time link. Opening it (or pasting the code from
@@ -165,5 +194,4 @@ on a small phone with no overflow, plus the spoken labels and colour contrast.
 - Clinical review of `NutritionRules` and `WeeklyReviewRules`.
 - Production key management (Data Protection keys and JWT key in a vault), refresh tokens, email verification.
 - Privacy policy text, DPA with the AI provider, data-retention schedule, and a DPIA (GDPR Art. 35 — health data).
-- Barcode scanning with the camera (the lookup endpoint is ready; the app takes a typed barcode for now).
 - Push reminders, offline support, app icons/branding, store builds.

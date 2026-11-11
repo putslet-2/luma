@@ -100,10 +100,11 @@ class MealItem {
 
 class Meal {
   Meal.fromJson(Map<String, dynamic> j)
-    : mealType = j['mealType'] as String,
+    : date = j['date'] as String? ?? '',
+      mealType = j['mealType'] as String,
       items = [for (final i in j['items'] as List) MealItem.fromJson(i as Map<String, dynamic>)],
       totals = Totals.fromJson(j['totals'] as Map<String, dynamic>);
-  final String mealType;
+  final String date, mealType;
   final List<MealItem> items;
   final Totals totals;
 }

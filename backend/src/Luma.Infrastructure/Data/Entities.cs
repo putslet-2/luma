@@ -295,6 +295,37 @@ public sealed class MealPhoto : Entity
 }
 
 /// <summary>One confirmed save, keyed by a client-generated idempotency key, so retries can't duplicate a meal.</summary>
+/// <summary>A meal the user saved to log again in one tap ("My usual breakfast"). Items are snapshots.</summary>
+public sealed class FavouriteMeal : Entity
+{
+    public Guid UserId { get; set; }
+    public required string Name { get; set; }
+    public List<FavouriteMealItem> Items { get; set; } = [];
+}
+
+public sealed class FavouriteMealItem : Entity
+{
+    public Guid FavouriteMealId { get; set; }
+    public int Position { get; set; }
+    public Guid? FoodId { get; set; }
+    public required string FoodName { get; set; }
+    public required string Source { get; set; }
+    public bool IsVerifiedSource { get; set; }
+    public double Quantity { get; set; }
+    public QuantityUnit QuantityUnit { get; set; } = QuantityUnit.Gram;
+    public string? PortionDescription { get; set; }
+    public double Grams { get; set; }
+    public BaseUnit BaseUnit { get; set; } = BaseUnit.Gram;
+    public CookingMethod CookingMethod { get; set; } = CookingMethod.Unknown;
+    public bool PortionIsEstimate { get; set; }
+    public double Calories { get; set; }
+    public double ProteinGrams { get; set; }
+    public double CarbohydrateGrams { get; set; }
+    public double FatGrams { get; set; }
+    public double FibreGrams { get; set; }
+    public bool IsUserCorrected { get; set; }
+}
+
 public sealed class MealSubmission : Entity
 {
     public Guid UserId { get; set; }

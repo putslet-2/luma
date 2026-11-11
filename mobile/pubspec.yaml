@@ -16,8 +16,10 @@ dependencies:
   http: ^1.6.0
   image_picker: ^1.2.4
   intl: ^0.20.3
+  mobile_scanner: ^7.5.0
   provider: ^6.1.5+1
   purchases_flutter: ^11.0.1
+  speech_to_text: ^7.5.0
   uuid: ^4.6.0
 
 dev_dependencies:

@@ -8,9 +8,12 @@ import 'package:uuid/uuid.dart';
 
 import '../api/api.dart';
 import '../api/models.dart';
+import '../services/voice.dart';
 import '../state/session.dart';
 import '../ui/widgets.dart';
+import 'barcode_scanner.dart';
 import 'paywall.dart';
+import 'quick_add.dart';
 
 /// Entry point for logging a meal: search the database, describe it in words, or use a photo.
 /// Every path ends in [ConfirmMealScreen]; nothing is saved before the user confirms.
@@ -22,7 +25,18 @@ class LogMealScreen extends StatefulWidget {
   State<LogMealScreen> createState() => _LogMealScreenState();
 }
 
-class _LogMealScreenState extends State<LogMealScreen> {
+class _LogMealScreenState extends State<LogMealScreen> with SingleTickerProviderStateMixin {
+  late final _tabs = TabController(length: 4, vsync: this);
+
+  /// True once a quick add (or undo) happened, so the dashboard refreshes when this screen closes.
+  bool _changed = false;
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
+
   Future<void> _review(List<DraftEntry> items, {MealDraft? draft}) async {
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
@@ -33,26 +47,51 @@ class _LogMealScreenState extends State<LogMealScreen> {
     if (saved == true && mounted && (ModalRoute.of(context)?.isCurrent ?? false)) Navigator.of(context).pop(true);
   }
 
+  /// Tabs grow with the text size, and scroll sideways when large text no longer fits four across.
+  PreferredSizeWidget _tabBar(BuildContext context) {
+    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final height = 24 + 10 + MediaQuery.textScalerOf(context).scale(20) + 8; // icon + gap + one line of label + padding
+    Tab tab(IconData icon, String key) => Tab(height: height < 72 ? 72 : height, icon: Icon(icon), text: context.t(key));
+    return TabBar(
+      controller: _tabs,
+      isScrollable: textScale > 1.25,
+      tabAlignment: textScale > 1.25 ? TabAlignment.start : null,
+      tabs: [
+        tab(Icons.history, 'modeQuick'),
+        tab(Icons.search, 'modeSearch'),
+        tab(Icons.edit_note, 'modeDescribe'),
+        tab(Icons.photo_camera_outlined, 'modePhoto'),
+      ],
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => DefaultTabController(
-    length: 3,
-    child: Scaffold(
-      appBar: AppBar(
-        title: Text('${context.t('logMeal')} · ${context.t('Meal_${widget.mealType}')}'),
-        bottom: TabBar(
-          tabs: [
-            Tab(icon: const Icon(Icons.search), text: context.t('modeSearch')),
-            Tab(icon: const Icon(Icons.edit_note), text: context.t('modeDescribe')),
-            Tab(icon: const Icon(Icons.photo_camera_outlined), text: context.t('modePhoto')),
+  Widget build(BuildContext context) => PopScope<bool>(
+    canPop: false,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) Navigator.of(context).pop(_changed);
+    },
+    // Its own messenger: "Added … · Undo" belongs to this screen and closes with it.
+    child: ScaffoldMessenger(
+      child: Scaffold(
+        appBar: AppBar(title: Text('${context.t('logMeal')} · ${context.t('Meal_${widget.mealType}')}'), bottom: _tabBar(context)),
+        body: TabBarView(
+          controller: _tabs,
+          children: [
+            QuickAddPanel(
+              date: widget.date,
+              mealType: widget.mealType,
+              onChanged: () => _changed = true,
+              // Nothing logged before (e.g. a new user): start on search instead.
+              onEmpty: () {
+                if (_tabs.index == 0) _tabs.animateTo(1);
+              },
+            ),
+            FoodSearchPanel(onPick: (food) => _review([draftForFood(food)])),
+            _DescribePanel(onDraft: (d) => _review(d.items, draft: d)),
+            _PhotoPanel(onDraft: (d) => _review(d.items, draft: d)),
           ],
         ),
-      ),
-      body: TabBarView(
-        children: [
-          FoodSearchPanel(onPick: (food) => _review([draftForFood(food)])),
-          _DescribePanel(onDraft: (d) => _review(d.items, draft: d)),
-          _PhotoPanel(onDraft: (d) => _review(d.items, draft: d)),
-        ],
       ),
     ),
   );
@@ -176,6 +215,16 @@ class _FoodSearchPanelState extends State<FoodSearchPanel> {
             trailing: Text('${f.kcal?.round() ?? '–'} kcal\n/100 ${f.baseSymbol}', textAlign: TextAlign.right),
           ),
         ),
+      OutlinedButton.icon(
+        icon: const Icon(Icons.qr_code_scanner),
+        label: Text(context.t('scanBarcode')),
+        onPressed: () async {
+          final code = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const BarcodeScannerScreen()));
+          if (code == null || !mounted) return;
+          _barcode.text = code;
+          await _lookupBarcode();
+        },
+      ),
       Row(
         children: [
           Expanded(
@@ -183,6 +232,7 @@ class _FoodSearchPanelState extends State<FoodSearchPanel> {
               controller: _barcode,
               keyboardType: TextInputType.number,
               decoration: InputDecoration(labelText: context.t('barcode')),
+              onSubmitted: (_) => _lookupBarcode(),
             ),
           ),
           const SizedBox(width: 8),
@@ -302,10 +352,26 @@ class _DescribePanel extends StatefulWidget {
 
 class _DescribePanelState extends State<_DescribePanel> {
   final _text = TextEditingController();
-  bool _busy = false;
+  bool _busy = false, _listening = false;
   String? _error;
 
+  /// Text typed before speaking; spoken words are added after it.
+  String _before = '';
+
+  /// Set when this screen closes: late callbacks from the microphone are ignored after that.
+  bool _closed = false;
+  bool get _alive => mounted && !_closed;
+
+  @override
+  void dispose() {
+    _closed = true;
+    if (_listening) VoiceInput.instance.stop();
+    super.dispose();
+  }
+
   Future<void> _go() async {
+    if (_listening) await _stopListening();
+    if (!mounted) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -313,34 +379,106 @@ class _DescribePanelState extends State<_DescribePanel> {
     try {
       widget.onDraft(await context.api.parseText(_text.text.trim()));
     } catch (e) {
-      setState(() => _error = aiError(context.session, e));
+      if (mounted) setState(() => _error = aiError(context.session, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
+  Future<void> _startListening() async {
+    final session = context.session;
+    FocusScope.of(context).unfocus(); // hide the keyboard while speaking
+    setState(() {
+      _listening = true;
+      _error = null;
+      _before = _text.text.trim();
+    });
+    await VoiceInput.instance.start(
+      language: session.language,
+      onWords: (words, _) {
+        if (!_alive) return;
+        final text = [_before, words.trim()].where((p) => p.isNotEmpty).join(_before.endsWith(',') || _before.endsWith('.') ? ' ' : ', ');
+        setState(
+          () => _text.value = TextEditingValue(
+            text: text,
+            selection: TextSelection.collapsed(offset: text.length),
+          ),
+        );
+      },
+      onDone: () {
+        if (_alive) setState(() => _listening = false);
+      },
+      onProblem: (p) {
+        if (!_alive) return;
+        setState(() {
+          _listening = false;
+          _error = session.t(switch (p) {
+            VoiceProblem.notAllowed => 'voiceNotAllowed',
+            VoiceProblem.noSpeech => 'voiceNoSpeech',
+            _ => 'voiceUnavailable',
+          });
+        });
+      },
+    );
+  }
+
+  Future<void> _stopListening() async {
+    await VoiceInput.instance.stop();
+    if (_alive) setState(() => _listening = false);
+  }
+
   @override
-  Widget build(BuildContext context) => _AiGate(
-    child: AppPage(
-      children: [
-        Muted(context.t('describeHelp')),
-        TextField(
-          controller: _text,
-          minLines: 3,
-          maxLines: 6,
-          maxLength: 1000,
-          onChanged: (_) => setState(() {}),
-          decoration: InputDecoration(hintText: context.t('describeHint')),
-        ),
-        ErrorLine(_error),
-        FilledButton.icon(
-          onPressed: _busy || _text.text.trim().length < 2 ? null : _go,
-          icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.auto_awesome),
-          label: Text(context.t(_busy ? 'analyzing' : 'understand')),
-        ),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return _AiGate(
+      child: AppPage(
+        children: [
+          Muted(context.t('describeHelp')),
+          if (_listening)
+            FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: scheme.error, foregroundColor: scheme.onError, minimumSize: const Size.fromHeight(56)),
+              onPressed: _stopListening,
+              icon: const Icon(Icons.stop),
+              label: Text(context.t('voiceStop')),
+            )
+          else
+            FilledButton.tonalIcon(
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+              onPressed: _busy ? null : _startListening,
+              icon: const Icon(Icons.mic),
+              label: Text(context.t('voiceSpeak')),
+            ),
+          if (_listening)
+            Semantics(
+              liveRegion: true,
+              child: Row(
+                children: [
+                  Icon(Icons.graphic_eq, color: scheme.error),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(context.t('voiceListening'))),
+                ],
+              ),
+            ),
+          TextField(
+            controller: _text,
+            minLines: 3,
+            maxLines: 6,
+            maxLength: 1000,
+            readOnly: _listening,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(hintText: context.t('describeHint')),
+          ),
+          ErrorLine(_error),
+          FilledButton.icon(
+            onPressed: _busy || _text.text.trim().length < 2 ? null : _go,
+            icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.auto_awesome),
+            label: Text(context.t(_busy ? 'analyzing' : 'understand')),
+          ),
+          Muted(context.t('voicePrivacy')),
+        ],
+      ),
+    );
+  }
 }
 
 // ------------------------------------------------------------------- Photo

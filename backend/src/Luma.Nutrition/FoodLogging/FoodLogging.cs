@@ -42,6 +42,9 @@ public enum EntryMethod
     Text,
     Photo,
     Custom,
+
+    /// <summary>Added again from a recent item, yesterday's meal or a favourite (values copied as logged).</summary>
+    Repeat,
 }
 
 /// <summary>

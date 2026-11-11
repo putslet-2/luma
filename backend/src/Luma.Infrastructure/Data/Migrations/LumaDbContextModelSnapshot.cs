@@ -291,6 +291,115 @@ namespace Luma.Infrastructure.Data.Migrations
                     b.ToTable("fasting_sessions", "health");
                 });
 
+            modelBuilder.Entity("Luma.Infrastructure.Data.FavouriteMeal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("favourite_meals", "health");
+                });
+
+            modelBuilder.Entity("Luma.Infrastructure.Data.FavouriteMealItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BaseUnit")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<double>("Calories")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("CarbohydrateGrams")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("CookingMethod")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<double>("FatGrams")
+                        .HasColumnType("double precision");
+
+                    b.Property<Guid>("FavouriteMealId")
+                        .HasColumnType("uuid");
+
+                    b.Property<double>("FibreGrams")
+                        .HasColumnType("double precision");
+
+                    b.Property<Guid?>("FoodId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("FoodName")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)");
+
+                    b.Property<double>("Grams")
+                        .HasColumnType("double precision");
+
+                    b.Property<bool>("IsUserCorrected")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsVerifiedSource")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("PortionDescription")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("PortionIsEstimate")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.Property<double>("ProteinGrams")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("Quantity")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("QuantityUnit")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FavouriteMealId");
+
+                    b.HasIndex("FoodId");
+
+                    b.ToTable("favourite_meal_items", "health");
+                });
+
             modelBuilder.Entity("Luma.Infrastructure.Data.Food", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1231,6 +1340,29 @@ namespace Luma.Infrastructure.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Luma.Infrastructure.Data.FavouriteMeal", b =>
+                {
+                    b.HasOne("Luma.Infrastructure.Data.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Luma.Infrastructure.Data.FavouriteMealItem", b =>
+                {
+                    b.HasOne("Luma.Infrastructure.Data.FavouriteMeal", null)
+                        .WithMany("Items")
+                        .HasForeignKey("FavouriteMealId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Luma.Infrastructure.Data.Food", null)
+                        .WithMany()
+                        .HasForeignKey("FoodId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
             modelBuilder.Entity("Luma.Infrastructure.Data.Food", b =>
                 {
                     b.HasOne("Luma.Infrastructure.Data.FoodSource", "Source")
@@ -1396,6 +1528,11 @@ namespace Luma.Infrastructure.Data.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Luma.Infrastructure.Data.FavouriteMeal", b =>
+                {
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("Luma.Infrastructure.Data.Food", b =>

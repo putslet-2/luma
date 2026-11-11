@@ -11,6 +11,7 @@ import '../ui/ad_banner.dart';
 import 'package:provider/provider.dart';
 
 import 'log_meal.dart';
+import 'quick_add.dart';
 import 'onboarding.dart';
 import 'tabs.dart';
 
@@ -228,6 +229,8 @@ class _TodayScreenState extends State<TodayScreen> {
                 ],
               ),
             ),
+            if (meal != null)
+              IconButton(tooltip: context.t('saveAsFavourite'), icon: const Icon(Icons.star_border), onPressed: () => saveFavouriteDialog(context, meal)),
             FilledButton.tonalIcon(
               style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
               onPressed: () => _logMeal(type),

@@ -324,41 +324,62 @@ public sealed class MealService(LumaDbContext db, FoodService foods, IPhotoStore
     {
         if (r.IdempotencyKey is { } key && await ReplayAsync(userId, key, ct) is { } replay) return replay;
 
-        var meal = await db.Meals.Include(m => m.Items).SingleOrDefaultAsync(m => m.UserId == userId && m.Date == r.Date && m.Type == r.MealType, ct);
+        var built = new List<MealItem>();
+        foreach (var item in r.Items) built.Add(await BuildItemAsync(userId, item, ct));
+
+        MealPhoto? photo = null;
+        if (r.PhotoId is { } photoId)
+        {
+            photo = await db.MealPhotos.SingleOrDefaultAsync(p => p.Id == photoId && p.UserId == userId, ct)
+                    ?? throw new ApiException(404, "photo_not_found");
+        }
+
+        return await SaveItemsAsync(userId, r.Date, r.MealType, built, r.IdempotencyKey, "meal.items_added", photo, ct);
+    }
+
+    /// <summary>Adds already-built items (e.g. copies of earlier items) to the user's meal, with the same idempotency as <see cref="AddAsync"/>.</summary>
+    public async Task<SaveMealResponse> AddCopiesAsync(Guid userId, DateOnly date, MealType type, IReadOnlyList<MealItem> copies, string? idempotencyKey,
+        string auditAction, CancellationToken ct)
+    {
+        if (idempotencyKey is { } key && await ReplayAsync(userId, key, ct) is { } replay) return replay;
+        return await SaveItemsAsync(userId, date, type, copies, idempotencyKey, auditAction, null, ct);
+    }
+
+    private async Task<SaveMealResponse> SaveItemsAsync(Guid userId, DateOnly date, MealType type, IReadOnlyList<MealItem> items, string? idempotencyKey,
+        string auditAction, MealPhoto? photo, CancellationToken ct)
+    {
+        var meal = await db.Meals.Include(m => m.Items).SingleOrDefaultAsync(m => m.UserId == userId && m.Date == date && m.Type == type, ct);
         if (meal is null)
         {
-            meal = new Meal { UserId = userId, Date = r.Date, Type = r.MealType };
+            meal = new Meal { UserId = userId, Date = date, Type = type };
             db.Meals.Add(meal);
         }
 
-        var added = new List<MealItem>();
-        foreach (var item in r.Items)
+        var now = clock.GetUtcNow();
+        for (var i = 0; i < items.Count; i++)
         {
-            var built = await BuildItemAsync(userId, item, ct);
-            meal.Items.Add(built);
-            added.Add(built);
+            items[i].CreatedAt = now.AddTicks(i * 10); // 1 µs apart (database precision), so items keep the order they were added in
+            meal.Items.Add(items[i]);
         }
 
-        if (r.PhotoId is { } photoId)
+        if (photo is not null)
         {
-            var photo = await db.MealPhotos.SingleOrDefaultAsync(p => p.Id == photoId && p.UserId == userId, ct)
-                        ?? throw new ApiException(404, "photo_not_found");
             photo.MealId = meal.Id;
             await DeleteImageAsync(photo, ct); // keep data minimal: the image isn't needed once the meal is confirmed
         }
 
-        var response = new SaveMealResponse(ToResponse(meal), added.Select(i => i.Id).ToList(), false);
-        if (r.IdempotencyKey is { } k)
+        var response = new SaveMealResponse(ToResponse(meal), items.Select(i => i.Id).ToList(), false);
+        if (idempotencyKey is { } k)
         {
             db.MealSubmissions.Add(new MealSubmission { UserId = userId, IdempotencyKey = k, MealId = meal.Id, ResponseJson = Json.Serialize(response) });
         }
 
-        audit.Record(userId, "meal.items_added", nameof(Meal), meal.Id);
+        audit.Record(userId, auditAction, nameof(Meal), meal.Id);
         try
         {
             await db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateException) when (r.IdempotencyKey is { } k2)
+        catch (DbUpdateException) when (idempotencyKey is { } k2)
         {
             // A concurrent request with the same key won the race; nothing from this attempt was saved.
             db.ChangeTracker.Clear();

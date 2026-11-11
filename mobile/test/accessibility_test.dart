@@ -33,9 +33,46 @@ final _client = MockClient((req) async {
       'current': {'active': false},
       'recent': [],
     },
+    '/api/meals/recent-foods' => [
+      {
+        'itemId': 'r1',
+        'foodName': 'Pão de queijo, assado (Brazilian cheese bread)',
+        'quantity': 2,
+        'unit': 'Portion',
+        'portionDescription': 'unidade média',
+        'grams': 60,
+        'baseUnit': 'Gram',
+        'calories': 218,
+        'timesLogged': 4,
+      },
+    ],
+    '/api/favourites' => [
+      {
+        'id': 'f1',
+        'name': 'My usual breakfast with coffee and fruit',
+        'items': [
+          {'foodName': 'Coffee with milk'},
+          {'foodName': 'Wholemeal toast with butter'},
+          {'foodName': 'Papaya'},
+        ],
+        'totals': {'calories': 412},
+      },
+    ],
+    '/api/meals/daily' => {
+      'meals': [
+        {
+          'date': '2026-11-10',
+          'mealType': 'Breakfast',
+          'items': [
+            {'id': 'y1', 'foodName': 'Granola with oats, honey and nuts', 'calories': 210, 'grams': 45},
+          ],
+          'totals': {'calories': 210, 'proteinGrams': 5, 'carbohydrateGrams': 30, 'fatGrams': 8, 'fibreGrams': 3},
+        },
+      ],
+    },
     _ => <String, dynamic>{},
   };
-  return http.Response(jsonEncode(body), 200);
+  return http.Response(jsonEncode(body), 200, headers: {'content-type': 'application/json; charset=utf-8'});
 });
 
 final _target = Target.fromJson({
@@ -97,6 +134,7 @@ Future<void> pumpAt(WidgetTester tester, Widget child, {required double scale, b
 void main() {
   final screens = <String, Widget Function()>{
     'sign-in': () => const SignInScreen(),
+    'log meal (recent foods, favourites, yesterday)': () => const LogMealScreen(mealType: 'Breakfast', date: '2026-11-11'),
     'forgot password': () => const ForgotPasswordScreen(initialEmail: 'maria.silva@example.com'),
     'reset password (with code field)': () => const ResetPasswordScreen(),
     'consent': () => const ConsentScreen(),

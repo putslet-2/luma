@@ -100,6 +100,31 @@ class Api {
 
   Future<Map<String, dynamic>> saveMeal(Map<String, dynamic> body) async => (await post('/api/meals', body)) as Map<String, dynamic>;
   Future<void> updateItem(String id, Map<String, dynamic> body) => patch('/api/meals/items/$id', body);
+
+  // --- Quick logging: recent foods, adding items again, favourite meals
+  Future<List<Map<String, dynamic>>> recentFoods() async => [for (final r in (await get('/api/meals/recent-foods')) as List) r as Map<String, dynamic>];
+  Future<Meal?> meal(String date, String mealType) async {
+    final day = await get('/api/meals/daily?date=$date') as Map<String, dynamic>;
+    for (final m in day['meals'] as List) {
+      if (m['mealType'] == mealType) return Meal.fromJson(m as Map<String, dynamic>);
+    }
+    return null;
+  }
+
+  /// Adds earlier items again (values as logged). Returns the IDs of the new items, for "Undo".
+  Future<List<String>> repeatItems(String date, String mealType, List<String> itemIds, String idempotencyKey) async {
+    final r = await post('/api/meals/repeat', {'date': date, 'mealType': mealType, 'itemIds': itemIds, 'idempotencyKey': idempotencyKey});
+    return [for (final id in r['addedItemIds'] as List) id as String];
+  }
+
+  Future<List<Map<String, dynamic>>> favourites() async => [for (final f in (await get('/api/favourites')) as List) f as Map<String, dynamic>];
+  Future<void> createFavourite(String name, List<String> itemIds) => post('/api/favourites', {'name': name, 'itemIds': itemIds});
+  Future<List<String>> logFavourite(String id, String date, String mealType, String idempotencyKey) async {
+    final r = await post('/api/favourites/$id/log', {'date': date, 'mealType': mealType, 'idempotencyKey': idempotencyKey});
+    return [for (final id in r['addedItemIds'] as List) id as String];
+  }
+
+  Future<void> deleteFavourite(String id) => delete('/api/favourites/$id');
   Future<void> deleteItem(String id) => delete('/api/meals/items/$id');
   Future<void> setDayComplete(String date, bool complete) => put('/api/meals/days/$date/complete?complete=$complete');
 

@@ -30,6 +30,7 @@ public sealed class LumaDbContext(DbContextOptions<LumaDbContext> options, IData
     public DbSet<Food> Foods => Set<Food>();
     public DbSet<FoodPortion> FoodPortions => Set<FoodPortion>();
     public DbSet<MealPhoto> MealPhotos => Set<MealPhoto>();
+    public DbSet<FavouriteMeal> FavouriteMeals => Set<FavouriteMeal>();
     public DbSet<MealSubmission> MealSubmissions => Set<MealSubmission>();
     public DbSet<FastingPlan> FastingPlans => Set<FastingPlan>();
     public DbSet<FastingSession> FastingSessions => Set<FastingSession>();
@@ -232,6 +233,24 @@ public sealed class LumaDbContext(DbContextOptions<LumaDbContext> options, IData
             e.HasOne<Food>().WithMany().HasForeignKey(x => x.FoodId).OnDelete(DeleteBehavior.SetNull);
         });
 
+        b.Entity<FavouriteMeal>(e =>
+        {
+            e.ToTable("favourite_meals", "health");
+            e.HasIndex(x => x.UserId);
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.Items).WithOne().HasForeignKey(x => x.FavouriteMealId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<FavouriteMealItem>(e =>
+        {
+            e.ToTable("favourite_meal_items", "health");
+            e.Property(x => x.FoodName).HasMaxLength(400);
+            e.Property(x => x.QuantityUnit).HasConversion<string>();
+            e.Property(x => x.BaseUnit).HasConversion<string>();
+            e.Property(x => x.CookingMethod).HasConversion<string>();
+            e.HasOne<Food>().WithMany().HasForeignKey(x => x.FoodId).OnDelete(DeleteBehavior.SetNull);
+        });
+
         b.Entity<FastingPlan>(e =>
         {
             e.ToTable("fasting_plans", "health");
@@ -333,7 +352,8 @@ public sealed class LumaDbContext(DbContextOptions<LumaDbContext> options, IData
         {
             if (entry.State == EntityState.Added)
             {
-                entry.Entity.CreatedAt = now;
+                // A caller may pre-set CreatedAt to keep the order of rows saved together (e.g. meal items).
+                if (entry.Entity.CreatedAt == default) entry.Entity.CreatedAt = now;
                 entry.Entity.UpdatedAt = now;
             }
             else if (entry.State == EntityState.Modified)

@@ -107,8 +107,17 @@ public sealed class FoodsController(FoodService foods) : ControllerBase
 }
 
 [ApiController, Route("api/meals"), Authorize(Policy = ConsentPolicies.HealthData)]
-public sealed class MealsController(MealService meals, MealLoggingService logging, TimeProvider clock) : ControllerBase
+public sealed class MealsController(MealService meals, MealLoggingService logging, QuickLoggingService quick, TimeProvider clock) : ControllerBase
 {
+    /// <summary>Foods the user logs most, with last time's portion, for one-tap adding.</summary>
+    [HttpGet("recent-foods")]
+    public Task<IReadOnlyList<RecentFoodResponse>> RecentFoods([FromQuery] int limit = 15, CancellationToken ct = default) =>
+        quick.RecentFoodsAsync(User.UserId(), limit, ct);
+
+    /// <summary>Adds earlier items again, values exactly as logged (a recent food, or all of yesterday's breakfast).</summary>
+    [HttpPost("repeat")]
+    public Task<SaveMealResponse> Repeat(RepeatItemsRequest r, CancellationToken ct) => quick.RepeatAsync(User.UserId(), r, ct);
+
     /// <summary>Saves confirmed items (from search, text or photo). Send an IdempotencyKey to make retries safe.</summary>
     [HttpPost]
     public Task<SaveMealResponse> Create(CreateMealRequest r, CancellationToken ct) => meals.AddAsync(User.UserId(), r, ct);
@@ -190,6 +199,27 @@ public sealed class TrackingController(TrackingService tracking, WeeklyReviewSer
     [HttpGet("dashboard")]
     public Task<DashboardResponse> Dashboard([FromQuery] DateOnly? date, CancellationToken ct) =>
         dashboard.GetAsync(User.UserId(), date ?? Today, Request.Language(), ct);
+}
+
+[ApiController, Route("api/favourites"), Authorize(Policy = ConsentPolicies.HealthData)]
+public sealed class FavouritesController(QuickLoggingService quick) : ControllerBase
+{
+    [HttpGet]
+    public Task<IReadOnlyList<FavouriteResponse>> List(CancellationToken ct) => quick.FavouritesAsync(User.UserId(), ct);
+
+    /// <summary>Saves logged items as a favourite meal, e.g. "My usual breakfast".</summary>
+    [HttpPost]
+    public Task<FavouriteResponse> Create(CreateFavouriteRequest r, CancellationToken ct) => quick.CreateFavouriteAsync(User.UserId(), r, ct);
+
+    [HttpPost("{id:guid}/log")]
+    public Task<SaveMealResponse> Log(Guid id, LogFavouriteRequest r, CancellationToken ct) => quick.LogFavouriteAsync(User.UserId(), id, r, ct);
+
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
+    {
+        await quick.DeleteFavouriteAsync(User.UserId(), id, ct);
+        return NoContent();
+    }
 }
 
 [ApiController, Route("api/fasting"), Authorize(Policy = ConsentPolicies.HealthData)]
