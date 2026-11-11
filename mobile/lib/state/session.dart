@@ -86,7 +86,12 @@ class Session extends ChangeNotifier {
     return s;
   }
 
+  /// A password reset code from the link in the reset email (web: `?reset=…` in the address).
+  String? pendingResetCode;
+
   Future<void> init() async {
+    final code = Uri.base.queryParameters['reset'];
+    if (code != null && code.length >= 20) pendingResetCode = code;
     textScale = double.tryParse(await _storage.read(key: 'luma.textScale') ?? '') ?? 1.0;
     highContrast = await _storage.read(key: 'luma.highContrast') == 'true';
     largeTargets = await _storage.read(key: 'luma.largeTargets') == 'true';
@@ -127,6 +132,20 @@ class Session extends ChangeNotifier {
     api.token = token;
     await _storage.write(key: 'luma.token', value: token);
     await refresh();
+  }
+
+  /// Sets a new password with the code from the reset email; the server signs this device in.
+  Future<void> resetPassword(String code, String newPassword) async {
+    final token = await api.resetPassword(code, newPassword);
+    pendingResetCode = null;
+    api.token = token;
+    await _storage.write(key: 'luma.token', value: token);
+    await refresh();
+  }
+
+  void clearPendingReset() {
+    pendingResetCode = null;
+    notifyListeners();
   }
 
   Future<void> signOut() async {

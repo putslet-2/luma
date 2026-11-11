@@ -56,11 +56,11 @@ The web port must be 8081 in development because that is the origin the API allo
 ### Test
 
 ```bash
-cd backend && dotnet test            # 319 unit tests + 92 integration tests (uses database luma_test)
+cd backend && dotnet test            # 319 unit tests + 106 integration tests (uses database luma_test)
 ```
 
 ```bash
-cd mobile && flutter analyze && flutter test   # 66 tests, incl. large-text layouts, screen-reader labels, contrast
+cd mobile && flutter analyze && flutter test   # 80 tests, incl. large-text layouts, screen-reader labels, contrast
 ```
 
 ## API
@@ -131,6 +131,21 @@ targets are unchanged. Details in the assumptions doc, section 9.
 5. **Store listings**: privacy labels (no tracking; ads non-personalised), subscription terms, and the restore button
    (already in the paywall). iOS builds need CocoaPods installed.
 
+## Forgot password
+
+Sign in → **Forgot password?** → type your email → Luma emails a one-time link. Opening it (or pasting the code from
+the email under **I have a code**, on a phone) lets you choose a new password, and signs you in.
+
+- The link works once, for 30 minutes; asking again replaces the previous link; at most 3 emails per hour per account.
+- The answer is the same whether or not the email has an account, so nobody can use it to find out who uses Luma.
+- Only a SHA-256 hash of the link is stored. A reset signs out every other device.
+- **While running locally, emails aren't sent**: each one is saved as a file in `~/.luma/outbox/` (readable only by you).
+  Open the newest `.eml` file to get the link.
+- **Before going live**: set up an email provider. `Email:Mode` = `Smtp` with `Email:SmtpHost`, `SmtpPort`, `SmtpUser`,
+  `Email:From` and `Email:AppUrl` (your app's address) in configuration, and the password in your secret store
+  (`dotnet user-secrets set "Email:SmtpPassword" "…"` locally). Without it, reset emails are not sent and an error is
+  logged. On phones, the link needs universal links / app links set up to open the app; until then people paste the code.
+
 ## Easier to see and use (accessibility)
 
 Settings → **Display** (text size is also on the first screen, before sign-in):
@@ -148,7 +163,7 @@ on a small phone with no overflow, plus the spoken labels and colour contrast.
 ## Not done yet / before production
 
 - Clinical review of `NutritionRules` and `WeeklyReviewRules`.
-- Production key management (Data Protection keys and JWT key in a vault), refresh tokens, email verification, password reset.
+- Production key management (Data Protection keys and JWT key in a vault), refresh tokens, email verification.
 - Privacy policy text, DPA with the AI provider, data-retention schedule, and a DPIA (GDPR Art. 35 — health data).
 - Barcode scanning with the camera (the lookup endpoint is ready; the app takes a typed barcode for now).
 - Push reminders, offline support, app icons/branding, store builds.

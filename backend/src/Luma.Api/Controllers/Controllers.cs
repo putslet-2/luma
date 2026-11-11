@@ -15,6 +15,17 @@ public sealed class AuthController(AuthService auth) : ControllerBase
 
     [HttpPost("login")]
     public Task<AuthResponse> Login(LoginRequest r, CancellationToken ct) => auth.LoginAsync(r, ct);
+
+    /// <summary>Always 202, whether or not the email has an account.</summary>
+    [HttpPost("forgot-password")]
+    public async Task<IActionResult> ForgotPassword(ForgotPasswordRequest r, CancellationToken ct)
+    {
+        await auth.ForgotPasswordAsync(r, ct);
+        return Accepted();
+    }
+
+    [HttpPost("reset-password")]
+    public Task<AuthResponse> ResetPassword(ResetPasswordRequest r, CancellationToken ct) => auth.ResetPasswordAsync(r, ct);
 }
 
 [ApiController, Route("api/consents"), Authorize]

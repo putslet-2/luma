@@ -59,6 +59,9 @@ class Api {
 
   // --- Auth & consent
   Future<String> login(String email, String password) async => (await post('/api/auth/login', {'email': email, 'password': password}))['accessToken'] as String;
+  Future<void> forgotPassword(String email) => post('/api/auth/forgot-password', {'email': email});
+  Future<String> resetPassword(String token, String newPassword) async =>
+      (await post('/api/auth/reset-password', {'token': token, 'newPassword': newPassword}))['accessToken'] as String;
   Future<String> register(String email, String password, String lang) async =>
       (await post('/api/auth/register', {'email': email, 'password': password, 'preferredLanguage': lang}))['accessToken'] as String;
   Future<Map<String, bool>> consents() async => {for (final c in (await get('/api/consents')) as List) c['type'] as String: c['granted'] as bool};

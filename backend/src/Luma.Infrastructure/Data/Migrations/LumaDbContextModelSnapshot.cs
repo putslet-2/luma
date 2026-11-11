@@ -903,6 +903,41 @@ namespace Luma.Infrastructure.Data.Migrations
                     b.ToTable("nutrition_targets", "health");
                 });
 
+            modelBuilder.Entity("Luma.Infrastructure.Data.PasswordResetToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "CreatedAt");
+
+                    b.ToTable("password_resets", "account");
+                });
+
             modelBuilder.Entity("Luma.Infrastructure.Data.UserAccount", b =>
                 {
                     b.Property<Guid>("Id")
@@ -919,6 +954,9 @@ namespace Luma.Infrastructure.Data.Migrations
                     b.Property<string>("MeasurementSystem")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("PasswordChangedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("PasswordHash")
                         .IsRequired()
@@ -1308,6 +1346,15 @@ namespace Luma.Infrastructure.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("Luma.Infrastructure.Data.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Luma.Infrastructure.Data.PasswordResetToken", b =>
+                {
                     b.HasOne("Luma.Infrastructure.Data.UserAccount", null)
                         .WithMany()
                         .HasForeignKey("UserId")

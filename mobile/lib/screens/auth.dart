@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api/api.dart';
 import '../state/session.dart';
 import '../ui/widgets.dart';
+import 'password_reset.dart';
 
 class SignInScreen extends StatefulWidget {
   const SignInScreen({super.key});
@@ -72,6 +73,15 @@ class _SignInScreenState extends State<SignInScreen> {
                 decoration: InputDecoration(labelText: context.t('password'), helperText: _register ? context.t('passwordHint') : null),
                 onChanged: (_) => setState(() {}),
               ),
+              if (!_register)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton(
+                    onPressed: () =>
+                        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ForgotPasswordScreen(initialEmail: _email.text.trim()))),
+                    child: Text(context.t('forgotPassword')),
+                  ),
+                ),
               ErrorLine(_error),
               FilledButton(
                 onPressed: _busy || _email.text.trim().isEmpty || _password.text.length < (_register ? 10 : 1) ? null : _submit,

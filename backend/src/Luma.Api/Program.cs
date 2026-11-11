@@ -33,6 +33,19 @@ builder.Services.Configure<MembershipOptions>(config.GetSection("Membership"));
 builder.Services.Configure<Luma.Nutrition.Fasting.FastingRules>(config.GetSection("FastingRules"));
 builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<Luma.Nutrition.Fasting.FastingRules>>().Value);
 builder.Services.Configure<PhotoOptions>(config.GetSection("Photos"));
+builder.Services.Configure<Luma.Infrastructure.Email.EmailOptions>(config.GetSection("Email"));
+switch (config["Email:Mode"])
+{
+    case "File" when builder.Environment.IsDevelopment():
+        builder.Services.AddSingleton<Luma.Infrastructure.Email.IEmailSender, Luma.Infrastructure.Email.FileEmailSender>();
+        break;
+    case "Smtp":
+        builder.Services.AddSingleton<Luma.Infrastructure.Email.IEmailSender, Luma.Infrastructure.Email.SmtpEmailSender>();
+        break;
+    default:
+        builder.Services.AddSingleton<Luma.Infrastructure.Email.IEmailSender, Luma.Infrastructure.Email.DisabledEmailSender>();
+        break;
+}
 builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<FoodLoggingRules>>().Value);
 builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<NutritionRuleSet>>().Value);
 builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<WeeklyReviewRules>>().Value);
@@ -104,9 +117,17 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
             {
                 var sub = ctx.Principal?.FindFirst("sub")?.Value;
                 var db = ctx.HttpContext.RequestServices.GetRequiredService<LumaDbContext>();
-                if (!Guid.TryParse(sub, out var userId) || !await db.Accounts.AnyAsync(a => a.Id == userId, ctx.HttpContext.RequestAborted))
+                var account = Guid.TryParse(sub, out var userId)
+                    ? await db.Accounts.AsNoTracking().Where(a => a.Id == userId).Select(a => new { a.PasswordChangedAt }).SingleOrDefaultAsync(ctx.HttpContext.RequestAborted)
+                    : null;
+                if (account is null)
                 {
                     ctx.Fail("account_not_found");
+                }
+                else if (account.PasswordChangedAt is { } changed && ctx.SecurityToken is Microsoft.IdentityModel.JsonWebTokens.JsonWebToken jwt
+                         && jwt.IssuedAt < changed.UtcDateTime.AddTicks(-(changed.UtcDateTime.Ticks % TimeSpan.TicksPerSecond)))
+                {
+                    ctx.Fail("password_changed"); // signed in before a password reset
                 }
             },
         };

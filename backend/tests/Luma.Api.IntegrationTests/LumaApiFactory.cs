@@ -6,6 +6,7 @@ using Luma.Infrastructure.Ai;
 using Luma.Infrastructure.Coach;
 using Luma.Nutrition.FoodLogging;
 using Luma.Infrastructure.Data;
+using Luma.Infrastructure.Email;
 using Luma.Infrastructure.Foods;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -149,8 +150,27 @@ public sealed class FakeCoach : ICoachModelClient
     }
 }
 
+public sealed class FakeEmailSender : IEmailSender
+{
+    private readonly List<EmailMessage> sent = [];
+    public bool Fail { get; set; }
+
+    public Task SendAsync(EmailMessage message, CancellationToken ct)
+    {
+        if (Fail) throw new InvalidOperationException("SMTP down");
+        lock (sent) sent.Add(message);
+        return Task.CompletedTask;
+    }
+
+    public IReadOnlyList<EmailMessage> To(string address)
+    {
+        lock (sent) return sent.Where(m => m.To == address).ToList();
+    }
+}
+
 public sealed class LumaApiFactory : WebApplicationFactory<Program>
 {
+    public FakeEmailSender Email { get; } = new();
     public MutableClock Clock { get; } = new();
     public FakeCoach Coach { get; } = new();
     public FakeMealUnderstanding Ai { get; } = new();
@@ -194,6 +214,8 @@ public sealed class LumaApiFactory : WebApplicationFactory<Program>
             s.AddSingleton<IMealUnderstandingService>(Ai);
             s.RemoveAll<ICoachModelClient>();
             s.AddSingleton<ICoachModelClient>(Coach);
+            s.RemoveAll<IEmailSender>();
+            s.AddSingleton<IEmailSender>(Email);
         });
     }
 

@@ -20,6 +20,7 @@ public sealed class LumaDbContext(DbContextOptions<LumaDbContext> options, IData
 
     public DbSet<UserAccount> Accounts => Set<UserAccount>();
     public DbSet<ConsentRecord> Consents => Set<ConsentRecord>();
+    public DbSet<PasswordResetToken> PasswordResets => Set<PasswordResetToken>();
     public DbSet<UserProfile> Profiles => Set<UserProfile>();
     public DbSet<DietaryPreference> DietaryPreferences => Set<DietaryPreference>();
     public DbSet<Allergy> Allergies => Set<Allergy>();
@@ -63,6 +64,15 @@ public sealed class LumaDbContext(DbContextOptions<LumaDbContext> options, IData
             e.Property(x => x.Email).HasMaxLength(320);
             e.Property(x => x.PreferredLanguage).HasMaxLength(10);
             e.Property(x => x.MeasurementSystem).HasConversion<string>();
+        });
+
+        b.Entity<PasswordResetToken>(e =>
+        {
+            e.ToTable("password_resets", "account");
+            e.HasIndex(x => x.TokenHash).IsUnique();
+            e.HasIndex(x => new { x.UserId, x.CreatedAt });
+            e.Property(x => x.TokenHash).HasMaxLength(64);
+            e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<ConsentRecord>(e =>

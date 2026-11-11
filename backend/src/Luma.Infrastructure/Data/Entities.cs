@@ -25,6 +25,18 @@ public sealed class UserAccount : Entity
     public required string PasswordHash { get; set; }
     public string PreferredLanguage { get; set; } = "en";
     public MeasurementSystem MeasurementSystem { get; set; } = MeasurementSystem.Metric;
+
+    /// <summary>Sign-in tokens issued before this moment are no longer accepted (set when the password is reset).</summary>
+    public DateTimeOffset? PasswordChangedAt { get; set; }
+}
+
+/// <summary>One-time password reset link. Only a SHA-256 hash of the token is stored.</summary>
+public sealed class PasswordResetToken : Entity
+{
+    public Guid UserId { get; set; }
+    public required string TokenHash { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? UsedAt { get; set; }
 }
 
 public enum ConsentType

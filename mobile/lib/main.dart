@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import 'api/api.dart';
 import 'screens/auth.dart';
+import 'screens/password_reset.dart';
 import 'screens/home.dart';
 import 'screens/onboarding.dart';
 import 'state/session.dart';
@@ -45,7 +46,7 @@ class LumaApp extends StatelessWidget {
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       home: switch (session.status) {
         SessionStatus.loading => const Scaffold(body: Center(child: CircularProgressIndicator())),
-        SessionStatus.signedOut => const SignInScreen(),
+        SessionStatus.signedOut => session.pendingResetCode != null ? ResetPasswordScreen(code: session.pendingResetCode) : const SignInScreen(),
         SessionStatus.needsConsent => const ConsentScreen(),
         SessionStatus.needsProfile => const OnboardingScreen(),
         SessionStatus.ready => const HomeShell(),

@@ -1,7 +1,10 @@
 using System.ComponentModel.DataAnnotations;
+using System.Buffers.Text;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 using Luma.Infrastructure.Data;
+using Luma.Infrastructure.Email;
 using Luma.Nutrition;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -20,6 +23,12 @@ public sealed class AuthOptions
     public string Issuer { get; set; } = "luma-api";
     public string Audience { get; set; } = "luma-app";
     public int TokenLifetimeHours { get; set; } = 24 * 7;
+
+    /// <summary>How long a password reset link works.</summary>
+    public int PasswordResetMinutes { get; set; } = 30;
+
+    /// <summary>At most this many reset emails per account per hour (stops someone flooding a person's inbox).</summary>
+    public int MaxPasswordResetEmailsPerHour { get; set; } = 3;
 }
 
 public sealed record RegisterRequest(
@@ -29,9 +38,17 @@ public sealed record RegisterRequest(
 
 public sealed record LoginRequest([Required] string Email, [Required] string Password);
 
+public sealed record ForgotPasswordRequest([Required, EmailAddress, StringLength(320)] string Email);
+
+public sealed record ResetPasswordRequest(
+    [Required, StringLength(200, MinimumLength = 20)] string Token,
+    [Required, StringLength(200, MinimumLength = 10)] string NewPassword);
+
 public sealed record AuthResponse(string AccessToken, DateTimeOffset ExpiresAt, Guid UserId);
 
-public sealed class AuthService(LumaDbContext db, IOptions<AuthOptions> options, TimeProvider clock)
+public sealed class AuthService(
+    LumaDbContext db, IOptions<AuthOptions> options, IOptions<EmailOptions> email, IEmailSender mailer, IAuditLog audit,
+    ILogger<AuthService> log, TimeProvider clock)
 {
     private static readonly PasswordHasher<UserAccount> Hasher = new();
 
@@ -53,6 +70,98 @@ public sealed class AuthService(LumaDbContext db, IOptions<AuthOptions> options,
         if (account is null || Hasher.VerifyHashedPassword(account, account.PasswordHash, r.Password) == PasswordVerificationResult.Failed)
             throw new ApiException(401, "invalid_credentials");
         return Issue(account);
+    }
+
+    /// <summary>
+    /// Emails a one-time reset link if the address belongs to an account. The caller always gets the same answer,
+    /// so this can't be used to find out who has an account.
+    /// </summary>
+    public async Task ForgotPasswordAsync(ForgotPasswordRequest r, CancellationToken ct)
+    {
+        var o = options.Value;
+        var address = r.Email.Trim().ToLowerInvariant();
+        var account = await db.Accounts.SingleOrDefaultAsync(a => a.Email == address, ct);
+        if (account is null) return;
+
+        var now = clock.GetUtcNow();
+        var sentLastHour = await db.PasswordResets.CountAsync(t => t.UserId == account.Id && t.CreatedAt > now.AddHours(-1), ct);
+        if (sentLastHour >= o.MaxPasswordResetEmailsPerHour) return;
+
+        // Only the newest link works.
+        await db.PasswordResets.Where(t => t.UserId == account.Id && t.UsedAt == null)
+            .ExecuteUpdateAsync(u => u.SetProperty(t => t.UsedAt, now), ct);
+
+        var token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
+        db.PasswordResets.Add(new PasswordResetToken { UserId = account.Id, TokenHash = HashToken(token), ExpiresAt = now.AddMinutes(o.PasswordResetMinutes) });
+        audit.Record(account.Id, "password.reset_requested");
+        await db.SaveChangesAsync(ct);
+
+        try
+        {
+            await mailer.SendAsync(ResetEmail(account, token, o.PasswordResetMinutes), ct);
+        }
+        catch (Exception e)
+        {
+            log.LogError(e, "Could not send the password reset email.");
+        }
+    }
+
+    /// <summary>Sets a new password with a reset token, signs out every other device, and signs this one in.</summary>
+    public async Task<AuthResponse> ResetPasswordAsync(ResetPasswordRequest r, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        var hash = HashToken(r.Token.Trim());
+        var reset = await db.PasswordResets.AsNoTracking().SingleOrDefaultAsync(t => t.TokenHash == hash, ct);
+        if (reset is null || reset.UsedAt is not null || reset.ExpiresAt <= now) throw new ApiException(400, "reset_link_invalid");
+
+        // Claim the token atomically so it can only be used once, even with two requests at the same time.
+        var claimed = await db.PasswordResets.Where(t => t.Id == reset.Id && t.UsedAt == null).ExecuteUpdateAsync(u => u.SetProperty(t => t.UsedAt, now), ct);
+        if (claimed == 0) throw new ApiException(400, "reset_link_invalid");
+
+        var account = await db.Accounts.SingleAsync(a => a.Id == reset.UserId, ct);
+        account.PasswordHash = Hasher.HashPassword(account, r.NewPassword);
+        account.PasswordChangedAt = now;
+        audit.Record(account.Id, "password.reset");
+        await db.SaveChangesAsync(ct);
+        return Issue(account);
+    }
+
+    public static string HashToken(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token))).ToLowerInvariant();
+
+    private EmailMessage ResetEmail(UserAccount account, string token, int minutes)
+    {
+        var link = $"{email.Value.AppUrl.TrimEnd('/')}/?reset={token}";
+        return ExplanationText.IsPortuguese(account.PreferredLanguage)
+            ? new EmailMessage(account.Email, "Redefina sua senha da Luma", $"""
+                Olá,
+
+                Recebemos um pedido para redefinir a senha da sua conta Luma.
+
+                Para escolher uma nova senha, abra este link em até {minutes} minutos:
+                {link}
+
+                Está usando o app da Luma no celular? Toque em "Esqueci minha senha", depois em "Tenho um código", e cole este código:
+                {token}
+
+                Se você não fez esse pedido, ignore este e-mail. Sua senha continua a mesma.
+
+                Luma
+                """)
+            : new EmailMessage(account.Email, "Reset your Luma password", $"""
+                Hello,
+
+                We received a request to reset the password for your Luma account.
+
+                To choose a new password, open this link within {minutes} minutes:
+                {link}
+
+                Using the Luma app on your phone? Tap "Forgot password?", then "I have a code", and paste this code:
+                {token}
+
+                If you didn't ask for this, you can ignore this email. Your password stays the same.
+
+                Luma
+                """);
     }
 
     private AuthResponse Issue(UserAccount account)

@@ -10,6 +10,7 @@ import 'package:luma/screens/auth.dart';
 import 'package:luma/screens/fasting.dart';
 import 'package:luma/screens/log_meal.dart';
 import 'package:luma/screens/onboarding.dart';
+import 'package:luma/screens/password_reset.dart';
 import 'package:luma/screens/paywall.dart';
 import 'package:luma/screens/tabs.dart';
 import 'package:luma/state/session.dart';
@@ -96,6 +97,8 @@ Future<void> pumpAt(WidgetTester tester, Widget child, {required double scale, b
 void main() {
   final screens = <String, Widget Function()>{
     'sign-in': () => const SignInScreen(),
+    'forgot password': () => const ForgotPasswordScreen(initialEmail: 'maria.silva@example.com'),
+    'reset password (with code field)': () => const ResetPasswordScreen(),
     'consent': () => const ConsentScreen(),
     'targets': () => Scaffold(
       body: AppPage(children: [TargetSummary(target: _target, initiallyOpen: true)]),
