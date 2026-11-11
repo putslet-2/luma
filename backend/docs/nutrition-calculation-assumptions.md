@@ -116,7 +116,22 @@ User-selectable preference (default **Balanced**); no single distribution is ass
   204 fat, 205 carbohydrate by difference, 291 total dietary fibre. Unreported nutrients stay missing in
   the food record and count as 0 when a portion is logged.
 - User-entered foods and user corrections are always labelled as such (`User-entered`,
-  `isUserCorrected`) and never shown as verified. The AI Coach never writes food values.
+  `isUserCorrected`) and never shown as verified. No AI ever writes food values.
+- Sources are rows in `nutrition.food_sources` (`IsVerified`, attribution). Each logged item keeps a source snapshot.
+- Amounts: grams, millilitres (branded drinks labelled per 100 ml) or standard portions from the database
+  (SR Legacy/FNDDS `foodPortions`, branded serving size). Grams and millilitres are never converted into each
+  other — that would need a density the database doesn't give.
+
+## 7a. AI meal logging
+
+- Text and photos are turned into names, quantities, units, cooking methods and meal type by Claude using a
+  JSON schema that has no nutrition fields. Output is validated (`ParsedMealValidator`): max 20 items, names
+  1–120 chars, quantity > 0 and ≤ 3000 g/ml or ≤ 20 portions, known units only (kg/oz/lb/l/dl/cl converted),
+  photo ranges must satisfy 0 < min ≤ quantity ≤ max. Invalid items are dropped and reported, never repaired.
+- Each item is then looked up in the food database (separate step). A match needs a token-overlap score ≥ 0.6;
+  otherwise the user must choose a food. Unmatched items have no nutrition values.
+- Photo estimates are flagged `isEstimate` with confidence and range, and the app states that photo-based
+  calorie estimates are approximate. `portionIsEstimate` stays on the saved item unless the user edits the amount.
 
 ## 8. AI Coach
 

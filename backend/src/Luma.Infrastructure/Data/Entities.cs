@@ -1,4 +1,5 @@
 using Luma.Nutrition;
+using Luma.Nutrition.FoodLogging;
 
 namespace Luma.Infrastructure.Data;
 
@@ -119,19 +120,39 @@ public sealed class NutritionTarget : Entity
     public int? FibreGrams { get; set; }
 }
 
+/// <summary>Where nutrition values come from. Only verified sources are presented as verified values.</summary>
+public sealed class FoodSource : Entity
+{
+    public required string Code { get; set; }
+    public required string Name { get; set; }
+    public string? Url { get; set; }
+    public bool IsVerified { get; set; }
+    public string? Attribution { get; set; }
+}
+
 public static class FoodSources
 {
-    public const string Usda = "USDA FoodData Central";
-    public const string User = "User-entered";
+    public const string UsdaCode = "usda-fdc";
+    public const string UserCode = "user";
+    public static readonly Guid UsdaId = Guid.Parse("0193a000-0000-7000-8000-000000000001");
+    public static readonly Guid UserId = Guid.Parse("0193a000-0000-7000-8000-000000000002");
+    public const string UsdaName = "USDA FoodData Central";
+    public const string UserName = "User-entered";
 }
 
 public sealed class Food : Entity
 {
-    public required string Source { get; set; }
+    public Guid FoodSourceId { get; set; }
+    public FoodSource? Source { get; set; }
     public required string SourceFoodId { get; set; }
     public string? SourceDataType { get; set; }
     public required string Name { get; set; }
     public string? Brand { get; set; }
+
+    /// <summary>Nutrient amounts are per 100 of this unit (g, or ml for drinks labelled per 100 ml).</summary>
+    public BaseUnit BaseUnit { get; set; } = BaseUnit.Gram;
+
+    public string? Barcode { get; set; }
     public double? ServingSizeGrams { get; set; }
     public string? ServingDescription { get; set; }
 
@@ -139,9 +160,9 @@ public sealed class Food : Entity
     public Guid? CreatedByUserId { get; set; }
 
     public DateTimeOffset RetrievedAt { get; set; }
+    public DateTimeOffset? PortionsRetrievedAt { get; set; }
     public List<FoodNutrient> Nutrients { get; set; } = [];
-
-    public bool IsVerifiedSource => Source == FoodSources.Usda;
+    public List<FoodPortion> Portions { get; set; } = [];
 }
 
 public enum NutrientKind
@@ -158,6 +179,14 @@ public sealed class FoodNutrient : Entity
     public Guid FoodId { get; set; }
     public NutrientKind Nutrient { get; set; }
     public double AmountPer100g { get; set; }
+}
+
+/// <summary>A standard portion from the database ("1 cup", "1 slice"), in the food's base unit.</summary>
+public sealed class FoodPortion : Entity
+{
+    public Guid FoodId { get; set; }
+    public required string Description { get; set; }
+    public double AmountInBaseUnit { get; set; }
 }
 
 public enum MealType
@@ -183,14 +212,60 @@ public sealed class MealItem : Entity
     public Guid MealId { get; set; }
     public Guid? FoodId { get; set; }
     public required string FoodName { get; set; }
+
+    /// <summary>Source name snapshot for attribution, e.g. "USDA FoodData Central".</summary>
     public required string Source { get; set; }
+    public bool IsVerifiedSource { get; set; }
+
+    /// <summary>What the user entered: amount + unit (+ portion), and the resulting base amount.</summary>
+    public double Quantity { get; set; }
+    public QuantityUnit QuantityUnit { get; set; } = QuantityUnit.Gram;
+    public string? PortionDescription { get; set; }
+
+    /// <summary>Amount in the food's base unit (g or ml). Kept as "Grams" for compatibility.</summary>
     public double Grams { get; set; }
+    public BaseUnit BaseUnit { get; set; } = BaseUnit.Gram;
+
+    public EntryMethod EntryMethod { get; set; } = EntryMethod.Search;
+    public CookingMethod CookingMethod { get; set; } = CookingMethod.Unknown;
+
+    /// <summary>True when the portion came from a photo estimate the user accepted without changing.</summary>
+    public bool PortionIsEstimate { get; set; }
     public double Calories { get; set; }
     public double ProteinGrams { get; set; }
     public double CarbohydrateGrams { get; set; }
     public double FatGrams { get; set; }
     public double FibreGrams { get; set; }
     public bool IsUserCorrected { get; set; }
+}
+
+/// <summary>
+/// An uploaded meal photo. The image is encrypted on disk, used only to suggest items, and deleted as
+/// soon as the meal is confirmed or when it expires. The row remains (without the image) for history.
+/// </summary>
+public sealed class MealPhoto : Entity
+{
+    public Guid UserId { get; set; }
+    public Guid? MealId { get; set; }
+    public required string ContentType { get; set; }
+    public long SizeBytes { get; set; }
+
+    /// <summary>Random storage key; contains no user information. Null once the image is deleted.</summary>
+    public string? StorageKey { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? ImageDeletedAt { get; set; }
+
+    /// <summary>Serialized AI suggestion; encrypted at rest.</summary>
+    public string? AnalysisJson { get; set; }
+}
+
+/// <summary>One confirmed save, keyed by a client-generated idempotency key, so retries can't duplicate a meal.</summary>
+public sealed class MealSubmission : Entity
+{
+    public Guid UserId { get; set; }
+    public required string IdempotencyKey { get; set; }
+    public Guid MealId { get; set; }
+    public required string ResponseJson { get; set; }
 }
 
 public sealed class DiaryDayStatus : Entity

@@ -1,7 +1,10 @@
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Luma.Api.Application;
+using Luma.Infrastructure.Ai;
 using Luma.Infrastructure.Coach;
+using Luma.Infrastructure.Photos;
+using Luma.Nutrition.FoodLogging;
 using Luma.Infrastructure.Data;
 using Luma.Infrastructure.Foods;
 using Luma.Nutrition;
@@ -22,6 +25,9 @@ builder.Services.Configure<UsdaOptions>(config.GetSection("Usda"));
 builder.Services.Configure<AnthropicOptions>(config.GetSection("Anthropic"));
 builder.Services.Configure<NutritionRuleSet>(config.GetSection("NutritionRules"));
 builder.Services.Configure<WeeklyReviewRules>(config.GetSection("WeeklyReviewRules"));
+builder.Services.Configure<FoodLoggingRules>(config.GetSection("FoodLogging"));
+builder.Services.Configure<PhotoOptions>(config.GetSection("Photos"));
+builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<FoodLoggingRules>>().Value);
 builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<NutritionRuleSet>>().Value);
 builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<WeeklyReviewRules>>().Value);
 
@@ -42,6 +48,8 @@ builder.Services.AddHttpClient<IFoodDataProvider, UsdaFoodDataCentralClient>((sp
     http.Timeout = TimeSpan.FromSeconds(10);
 });
 builder.Services.AddSingleton<ICoachModelClient, AnthropicCoachModelClient>();
+builder.Services.AddSingleton<IMealUnderstandingService, AnthropicMealUnderstandingService>();
+builder.Services.AddSingleton<IPhotoStore, EncryptedFilePhotoStore>();
 
 // --- Application services -------------------------------------------------------------
 builder.Services.AddScoped<IAuditLog, AuditLog>();
@@ -56,6 +64,9 @@ builder.Services.AddScoped<TrackingService>();
 builder.Services.AddScoped<DashboardService>();
 builder.Services.AddScoped<CoachService>();
 builder.Services.AddScoped<PrivacyService>();
+builder.Services.AddScoped<MealLoggingService>();
+builder.Services.AddScoped<PhotoRetention>();
+if (config.GetValue("Photos:RunRetentionWorker", true)) builder.Services.AddHostedService<PhotoRetentionWorker>();
 
 // --- Authentication & authorization ---------------------------------------------------
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
@@ -70,6 +81,19 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
             IssuerSigningKey = AuthService.SigningKey(auth.Value),
             NameClaimType = "sub",
         };
+        o.Events = new JwtBearerEvents
+        {
+            // Tokens are stateless, so a deleted account's token would otherwise stay valid until it expires.
+            OnTokenValidated = async ctx =>
+            {
+                var sub = ctx.Principal?.FindFirst("sub")?.Value;
+                var db = ctx.HttpContext.RequestServices.GetRequiredService<LumaDbContext>();
+                if (!Guid.TryParse(sub, out var userId) || !await db.Accounts.AnyAsync(a => a.Id == userId, ctx.HttpContext.RequestAborted))
+                {
+                    ctx.Fail("account_not_found");
+                }
+            },
+        };
     });
 builder.Services.AddScoped<IAuthorizationHandler, ConsentRequirementHandler>();
 builder.Services.AddAuthorizationBuilder()
@@ -80,6 +104,8 @@ builder.Services.AddRateLimiter(o =>
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     o.AddPolicy("auth", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = config.GetValue("RateLimits:AuthPerMinute", 10), Window = TimeSpan.FromMinutes(1) }));
+    o.AddPolicy("ai", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.User.FindFirst("sub")?.Value ?? "anonymous",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = config.GetValue("RateLimits:AiPerMinute", 10), Window = TimeSpan.FromMinutes(1) }));
     o.AddPolicy("coach", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.User.FindFirst("sub")?.Value ?? "anonymous",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = config.GetValue("RateLimits:CoachPerMinute", 10), Window = TimeSpan.FromMinutes(1) }));
 });

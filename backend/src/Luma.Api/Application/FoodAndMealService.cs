@@ -1,56 +1,89 @@
 using System.ComponentModel.DataAnnotations;
 using Luma.Infrastructure.Data;
 using Luma.Infrastructure.Foods;
+using Luma.Infrastructure.Photos;
+using Luma.Nutrition.FoodLogging;
 using Microsoft.EntityFrameworkCore;
 
 namespace Luma.Api.Application;
 
 public sealed record NutrientsPer100g(double? EnergyKcal, double? Protein, double? Carbohydrate, double? Fat, double? Fibre);
 
+public sealed record PortionResponse(Guid Id, string Description, double AmountInBaseUnit);
+
 public sealed record FoodResponse(
-    Guid Id, string Name, string? Brand, string Source, string SourceFoodId, bool IsVerifiedSource,
-    double? ServingSizeGrams, string? ServingDescription, NutrientsPer100g Per100g);
+    Guid Id, string Name, string? Brand, string Source, string SourceCode, bool IsVerifiedSource, string? Attribution,
+    BaseUnit BaseUnit, string? Barcode, double? ServingSizeGrams, string? ServingDescription,
+    NutrientsPer100g Per100g, IReadOnlyList<PortionResponse> Portions);
 
 public sealed record CreateFoodRequest(
     [Required, StringLength(200, MinimumLength = 1)] string Name,
+    [StringLength(200)] string? Brand,
     [Range(0, 900)] double EnergyKcalPer100g,
     [Range(0, 100)] double ProteinPer100g,
     [Range(0, 100)] double CarbohydratePer100g,
     [Range(0, 100)] double FatPer100g,
     [Range(0, 100)] double FibrePer100g,
-    [Range(1, 2000)] double? ServingSizeGrams);
-
-public sealed record MealItemRequest
-{
-    public Guid? FoodId { get; init; }
-    [Range(0.1, 5000)] public double Grams { get; init; }
-
-    /// <summary>Optional corrected values for this portion (user knows better, e.g. from a label).</summary>
-    public PortionNutrients? CorrectedValues { get; init; }
-}
+    BaseUnit BaseUnit = BaseUnit.Gram,
+    [Range(1, 2000)] double? ServingSize = null,
+    [StringLength(100)] string? ServingDescription = null);
 
 public sealed record PortionNutrients(
     [Range(0, 10000)] double Calories, [Range(0, 1000)] double ProteinGrams, [Range(0, 1000)] double CarbohydrateGrams,
     [Range(0, 1000)] double FatGrams, [Range(0, 1000)] double FibreGrams);
 
+public sealed record MealItemRequest
+{
+    [Required] public Guid? FoodId { get; init; }
+
+    /// <summary>Amount in <see cref="Unit"/>. For portions, the number of portions.</summary>
+    [Range(0.01, 5000)] public double? Quantity { get; init; }
+    public QuantityUnit? Unit { get; init; }
+    public Guid? PortionId { get; init; }
+
+    /// <summary>Legacy: amount in the food's base unit (g or ml).</summary>
+    [Range(0.1, 5000)] public double? Grams { get; init; }
+
+    /// <summary>Optional corrected values for this portion (user knows better, e.g. from a label).</summary>
+    public PortionNutrients? CorrectedValues { get; init; }
+
+    public EntryMethod EntryMethod { get; init; } = EntryMethod.Search;
+    public CookingMethod CookingMethod { get; init; } = CookingMethod.Unknown;
+
+    /// <summary>True when the portion is an unedited photo estimate.</summary>
+    public bool PortionIsEstimate { get; init; }
+}
+
 public sealed record CreateMealRequest
 {
     public required DateOnly Date { get; init; }
     public required MealType MealType { get; init; }
-    [MinLength(1)] public required List<MealItemRequest> Items { get; init; }
+    [MinLength(1), MaxLength(30)] public required List<MealItemRequest> Items { get; init; }
+
+    /// <summary>Client-generated key (e.g. a UUID) for this save. Retrying with the same key never duplicates the meal.</summary>
+    [StringLength(64, MinimumLength = 8)] public string? IdempotencyKey { get; init; }
+
+    /// <summary>Photo this meal was logged from; its image is deleted once the meal is saved.</summary>
+    public Guid? PhotoId { get; init; }
 }
 
 public sealed record UpdateMealItemRequest
 {
+    [Range(0.01, 5000)] public double? Quantity { get; init; }
+    public QuantityUnit? Unit { get; init; }
+    public Guid? PortionId { get; init; }
     [Range(0.1, 5000)] public double? Grams { get; init; }
     public PortionNutrients? CorrectedValues { get; init; }
 }
 
 public sealed record MealItemResponse(
-    Guid Id, Guid? FoodId, string FoodName, string Source, double Grams, double Calories, double ProteinGrams,
-    double CarbohydrateGrams, double FatGrams, double FibreGrams, bool IsUserCorrected);
+    Guid Id, Guid? FoodId, string FoodName, string Source, bool IsVerifiedSource, double Quantity, QuantityUnit Unit,
+    string? PortionDescription, double Grams, BaseUnit BaseUnit, double Calories, double ProteinGrams, double CarbohydrateGrams,
+    double FatGrams, double FibreGrams, bool IsUserCorrected, EntryMethod EntryMethod, bool PortionIsEstimate, CookingMethod CookingMethod);
 
 public sealed record MealResponse(Guid Id, DateOnly Date, MealType MealType, IReadOnlyList<MealItemResponse> Items, NutritionTotals Totals);
+
+public sealed record SaveMealResponse(MealResponse Meal, IReadOnlyList<Guid> AddedItemIds, bool Replayed);
 
 public sealed record NutritionTotals(double Calories, double ProteinGrams, double CarbohydrateGrams, double FatGrams, double FibreGrams)
 {
@@ -59,6 +92,12 @@ public sealed record NutritionTotals(double Calories, double ProteinGrams, doubl
     public static NutritionTotals Sum(IEnumerable<MealItem> items)
     {
         var list = items.ToList();
+        return Sum(list.Select(i => new NutritionTotals(i.Calories, i.ProteinGrams, i.CarbohydrateGrams, i.FatGrams, i.FibreGrams)));
+    }
+
+    public static NutritionTotals Sum(IEnumerable<NutritionTotals> parts)
+    {
+        var list = parts.ToList();
         return new(Math.Round(list.Sum(i => i.Calories), 1), Math.Round(list.Sum(i => i.ProteinGrams), 1),
             Math.Round(list.Sum(i => i.CarbohydrateGrams), 1), Math.Round(list.Sum(i => i.FatGrams), 1), Math.Round(list.Sum(i => i.FibreGrams), 1));
     }
@@ -68,44 +107,108 @@ public sealed record DailyMealsResponse(DateOnly Date, IReadOnlyList<MealRespons
 
 public sealed record DailySummary(DateOnly Date, NutritionTotals Totals, int MealsLogged, bool MarkedComplete);
 
+/// <summary>Food database access: search, details with portions, barcode, user foods. Never uses AI.</summary>
 public sealed class FoodService(LumaDbContext db, IFoodDataProvider provider, TimeProvider clock, ILogger<FoodService> log)
 {
-    public async Task<IReadOnlyList<FoodResponse>> SearchAsync(Guid userId, string query, CancellationToken ct)
+    private IQueryable<Food> Foods => db.Foods.Include(f => f.Source).Include(f => f.Nutrients).Include(f => f.Portions);
+
+    /// <summary>Searches name and brand. Queries the external database unless <paramref name="cacheOnlyIfGoodMatch"/>
+    /// and the local cache already has a close match (saves external quota for AI-parsed items).</summary>
+    public async Task<IReadOnlyList<Food>> SearchFoodsAsync(Guid userId, string query, CancellationToken ct, bool cacheOnlyIfGoodMatch = false)
     {
         query = query.Trim();
         if (query.Length < 2) return [];
 
-        try
+        var cached = await SearchCacheAsync(userId, query, ct);
+        if (!(cacheOnlyIfGoodMatch && cached.Any(f => FoodMatcher.Score(query, f.Name, f.Brand) >= 0.99)))
         {
-            foreach (var ext in await provider.SearchAsync(query, 25, ct))
+            try
             {
-                await UpsertAsync(ext, ct);
+                foreach (var ext in await provider.SearchAsync(query, 25, ct)) await UpsertAsync(ext, ct);
+                await db.SaveChangesAsync(ct);
+                cached = await SearchCacheAsync(userId, query, ct);
             }
-
-            await db.SaveChangesAsync(ct);
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                log.LogWarning(ex, "Food database unavailable; returning cached results.");
+            }
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+
+        return cached.OrderByDescending(f => f.CreatedByUserId == userId)
+            .ThenByDescending(f => FoodMatcher.Score(query, f.Name, f.Brand)).ThenBy(f => f.Name.Length).Take(30).ToList();
+    }
+
+    public async Task<IReadOnlyList<FoodResponse>> SearchAsync(Guid userId, string query, CancellationToken ct) =>
+        (await SearchFoodsAsync(userId, query, ct)).Select(ToResponse).ToList();
+
+    private async Task<List<Food>> SearchCacheAsync(Guid userId, string query, CancellationToken ct)
+    {
+        var words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => "%" + w.Replace("%", "").Replace("_", "") + "%").Take(5).ToList();
+        var q = Foods.AsNoTracking().Where(f => f.CreatedByUserId == null || f.CreatedByUserId == userId);
+        foreach (var w in words)
         {
-            log.LogWarning(ex, "Food database unavailable; returning cached results.");
+            q = q.Where(f => EF.Functions.ILike(f.Name, w) || (f.Brand != null && EF.Functions.ILike(f.Brand, w)));
         }
 
-        var pattern = "%" + query.Replace("%", "").Replace("_", "") + "%";
-        var foods = await db.Foods.AsNoTracking().Include(f => f.Nutrients)
-            .Where(f => EF.Functions.ILike(f.Name, pattern) && (f.CreatedByUserId == null || f.CreatedByUserId == userId))
-            .OrderBy(f => f.CreatedByUserId == userId ? 0 : 1).ThenBy(f => f.Name.Length).Take(30).ToListAsync(ct);
-        return foods.Select(ToResponse).ToList();
+        return await q.Take(100).ToListAsync(ct);
+    }
+
+    /// <summary>Food with its standard portions, fetched from the source the first time.</summary>
+    public async Task<Food> GetFoodAsync(Guid userId, Guid foodId, CancellationToken ct)
+    {
+        var food = await Foods.SingleOrDefaultAsync(f => f.Id == foodId && (f.CreatedByUserId == null || f.CreatedByUserId == userId), ct)
+                   ?? throw new ApiException(404, "food_not_found");
+        if (food.PortionsRetrievedAt is null && food.Source?.Code == provider.SourceCode)
+        {
+            try
+            {
+                foreach (var p in await provider.GetPortionsAsync(food.SourceFoodId, ct))
+                {
+                    if (food.Portions.All(x => !x.Description.Equals(p.Description, StringComparison.OrdinalIgnoreCase)))
+                        food.Portions.Add(new FoodPortion { Description = p.Description, AmountInBaseUnit = p.AmountInBaseUnit });
+                }
+
+                food.PortionsRetrievedAt = clock.GetUtcNow();
+                await db.SaveChangesAsync(ct);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                log.LogWarning(ex, "Could not load portions for food {FoodId}.", food.Id);
+            }
+        }
+
+        return food;
+    }
+
+    public async Task<FoodResponse?> LookupBarcodeAsync(string barcode, CancellationToken ct)
+    {
+        var digits = new string(barcode.Where(char.IsDigit).ToArray());
+        var significant = digits.TrimStart('0'); // UPC-A and EAN-13 differ only by leading zeros
+        if (digits.Length is < 8 or > 14 || significant.Length == 0) throw new ApiException(400, "invalid_barcode");
+        var cached = (await Foods.Where(f => f.Barcode != null && f.Barcode.EndsWith(significant)).ToListAsync(ct))
+            .FirstOrDefault(f => f.Barcode!.TrimStart('0') == significant);
+        if (cached is not null) return ToResponse(cached);
+        var ext = await provider.LookupBarcodeAsync(digits, ct);
+        if (ext is null) return null;
+        var food = await UpsertAsync(ext, ct);
+        await db.SaveChangesAsync(ct);
+        return ToResponse(await Foods.SingleAsync(f => f.Id == food.Id, ct));
     }
 
     public async Task<FoodResponse> CreateUserFoodAsync(Guid userId, CreateFoodRequest r, CancellationToken ct)
     {
         var food = new Food
         {
-            Source = FoodSources.User,
+            FoodSourceId = FoodSources.UserId,
             SourceFoodId = Guid.NewGuid().ToString("N"),
             Name = r.Name.Trim(),
-            ServingSizeGrams = r.ServingSizeGrams,
+            Brand = string.IsNullOrWhiteSpace(r.Brand) ? null : r.Brand.Trim(),
+            BaseUnit = r.BaseUnit,
+            ServingSizeGrams = r.ServingSize,
+            ServingDescription = r.ServingDescription,
             CreatedByUserId = userId,
             RetrievedAt = clock.GetUtcNow(),
+            PortionsRetrievedAt = clock.GetUtcNow(),
             Nutrients =
             [
                 new() { Nutrient = NutrientKind.EnergyKcal, AmountPer100g = r.EnergyKcalPer100g },
@@ -114,48 +217,67 @@ public sealed class FoodService(LumaDbContext db, IFoodDataProvider provider, Ti
                 new() { Nutrient = NutrientKind.Fat, AmountPer100g = r.FatPer100g },
                 new() { Nutrient = NutrientKind.Fibre, AmountPer100g = r.FibrePer100g },
             ],
+            Portions = r.ServingSize is { } s ? [new FoodPortion { Description = r.ServingDescription ?? "1 serving", AmountInBaseUnit = s }] : [],
         };
         db.Foods.Add(food);
         await db.SaveChangesAsync(ct);
-        return ToResponse(food);
+        return ToResponse(await Foods.SingleAsync(f => f.Id == food.Id, ct));
     }
 
-    private async Task UpsertAsync(ExternalFood ext, CancellationToken ct)
+    private async Task<Food> UpsertAsync(ExternalFood ext, CancellationToken ct)
     {
-        var food = await db.Foods.Include(f => f.Nutrients).SingleOrDefaultAsync(f => f.Source == ext.Source && f.SourceFoodId == ext.SourceFoodId, ct)
-                   ?? db.Foods.Local.SingleOrDefault(f => f.Source == ext.Source && f.SourceFoodId == ext.SourceFoodId);
+        var sourceId = ext.SourceCode == FoodSources.UsdaCode ? FoodSources.UsdaId
+            : await db.FoodSources.Where(s => s.Code == ext.SourceCode).Select(s => s.Id).SingleAsync(ct);
+        var food = db.Foods.Local.SingleOrDefault(f => f.FoodSourceId == sourceId && f.SourceFoodId == ext.SourceFoodId)
+                   ?? await db.Foods.Include(f => f.Nutrients).Include(f => f.Portions)
+                       .SingleOrDefaultAsync(f => f.FoodSourceId == sourceId && f.SourceFoodId == ext.SourceFoodId, ct);
         if (food is null)
         {
-            food = new Food { Source = ext.Source, SourceFoodId = ext.SourceFoodId, Name = ext.Name };
+            food = new Food { FoodSourceId = sourceId, SourceFoodId = ext.SourceFoodId, Name = ext.Name };
             db.Foods.Add(food);
         }
 
         food.Name = ext.Name;
         food.Brand = ext.Brand;
         food.SourceDataType = ext.DataType;
-        food.ServingSizeGrams = ext.ServingSizeGrams;
+        food.BaseUnit = ext.BaseUnit;
+        food.Barcode = ext.Barcode;
+        food.ServingSizeGrams = ext.ServingSize;
         food.ServingDescription = ext.ServingDescription;
         food.RetrievedAt = clock.GetUtcNow();
-        foreach (var (kind, amount) in ext.NutrientsPer100g)
+        foreach (var (kind, amount) in ext.NutrientsPer100)
         {
             var n = food.Nutrients.SingleOrDefault(x => x.Nutrient == kind);
             if (n is null) food.Nutrients.Add(new FoodNutrient { Nutrient = kind, AmountPer100g = amount });
             else n.AmountPer100g = amount;
         }
+
+        foreach (var p in ext.Portions)
+        {
+            if (food.Portions.All(x => !x.Description.Equals(p.Description, StringComparison.OrdinalIgnoreCase)))
+                food.Portions.Add(new FoodPortion { Description = p.Description, AmountInBaseUnit = p.AmountInBaseUnit });
+        }
+
+        return food;
     }
 
-    public static FoodResponse ToResponse(Food f)
-    {
-        double? N(NutrientKind k) => f.Nutrients.SingleOrDefault(n => n.Nutrient == k)?.AmountPer100g;
-        return new FoodResponse(f.Id, f.Name, f.Brand, f.Source, f.SourceFoodId, f.IsVerifiedSource, f.ServingSizeGrams, f.ServingDescription,
-            new NutrientsPer100g(N(NutrientKind.EnergyKcal), N(NutrientKind.Protein), N(NutrientKind.Carbohydrate), N(NutrientKind.Fat), N(NutrientKind.Fibre)));
-    }
+    public static double? Nutrient(Food f, NutrientKind k) => f.Nutrients.SingleOrDefault(n => n.Nutrient == k)?.AmountPer100g;
+
+    public static FoodResponse ToResponse(Food f) => new(
+        f.Id, f.Name, f.Brand, f.Source?.Name ?? "", f.Source?.Code ?? "", f.Source?.IsVerified == true, f.Source?.Attribution,
+        f.BaseUnit, f.Barcode, f.ServingSizeGrams, f.ServingDescription,
+        new NutrientsPer100g(Nutrient(f, NutrientKind.EnergyKcal), Nutrient(f, NutrientKind.Protein), Nutrient(f, NutrientKind.Carbohydrate),
+            Nutrient(f, NutrientKind.Fat), Nutrient(f, NutrientKind.Fibre)),
+        f.Portions.OrderBy(p => p.AmountInBaseUnit).Select(p => new PortionResponse(p.Id, p.Description, p.AmountInBaseUnit)).ToList());
 }
 
-public sealed class MealService(LumaDbContext db, IAuditLog audit)
+/// <summary>The single save path for meals: manual search, text and photo logging all end here.</summary>
+public sealed class MealService(LumaDbContext db, FoodService foods, IPhotoStore photos, IAuditLog audit, TimeProvider clock)
 {
-    public async Task<MealResponse> AddAsync(Guid userId, CreateMealRequest r, CancellationToken ct)
+    public async Task<SaveMealResponse> AddAsync(Guid userId, CreateMealRequest r, CancellationToken ct)
     {
+        if (r.IdempotencyKey is { } key && await ReplayAsync(userId, key, ct) is { } replay) return replay;
+
         var meal = await db.Meals.Include(m => m.Items).SingleOrDefaultAsync(m => m.UserId == userId && m.Date == r.Date && m.Type == r.MealType, ct);
         if (meal is null)
         {
@@ -163,41 +285,86 @@ public sealed class MealService(LumaDbContext db, IAuditLog audit)
             db.Meals.Add(meal);
         }
 
+        var added = new List<MealItem>();
         foreach (var item in r.Items)
         {
-            meal.Items.Add(await BuildItemAsync(userId, item, ct));
+            var built = await BuildItemAsync(userId, item, ct);
+            meal.Items.Add(built);
+            added.Add(built);
+        }
+
+        if (r.PhotoId is { } photoId)
+        {
+            var photo = await db.MealPhotos.SingleOrDefaultAsync(p => p.Id == photoId && p.UserId == userId, ct)
+                        ?? throw new ApiException(404, "photo_not_found");
+            photo.MealId = meal.Id;
+            await DeleteImageAsync(photo, ct); // keep data minimal: the image isn't needed once the meal is confirmed
+        }
+
+        var response = new SaveMealResponse(ToResponse(meal), added.Select(i => i.Id).ToList(), false);
+        if (r.IdempotencyKey is { } k)
+        {
+            db.MealSubmissions.Add(new MealSubmission { UserId = userId, IdempotencyKey = k, MealId = meal.Id, ResponseJson = Json.Serialize(response) });
         }
 
         audit.Record(userId, "meal.items_added", nameof(Meal), meal.Id);
-        await db.SaveChangesAsync(ct);
-        return ToResponse(meal);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException) when (r.IdempotencyKey is { } k2)
+        {
+            // A concurrent request with the same key won the race; nothing from this attempt was saved.
+            db.ChangeTracker.Clear();
+            return await ReplayAsync(userId, k2, ct) ?? throw new ApiException(409, "duplicate_submission");
+        }
+
+        return response;
+    }
+
+    private async Task<SaveMealResponse?> ReplayAsync(Guid userId, string key, CancellationToken ct)
+    {
+        var existing = await db.MealSubmissions.AsNoTracking().SingleOrDefaultAsync(s => s.UserId == userId && s.IdempotencyKey == key, ct);
+        return existing is null ? null : Json.Deserialize<SaveMealResponse>(existing.ResponseJson) with { Replayed = true };
+    }
+
+    public async Task DeleteImageAsync(MealPhoto photo, CancellationToken ct)
+    {
+        if (photo.StorageKey is { } storageKey) await photos.DeleteAsync(storageKey, ct);
+        photo.StorageKey = null;
+        photo.ImageDeletedAt ??= clock.GetUtcNow();
     }
 
     public async Task<MealItemResponse> UpdateItemAsync(Guid userId, Guid itemId, UpdateMealItemRequest r, CancellationToken ct)
     {
         var item = await FindItemAsync(userId, itemId, ct);
-        if (r.CorrectedValues is { } v)
+        if (r.Quantity is not null || r.Grams is not null || r.PortionId is not null)
         {
-            Apply(item, v);
-            item.IsUserCorrected = true;
-            if (r.Grams is { } g) item.Grams = g;
-        }
-        else if (r.Grams is { } grams)
-        {
-            if (!item.IsUserCorrected && item.FoodId is { } foodId &&
-                await db.Foods.Include(f => f.Nutrients).SingleOrDefaultAsync(f => f.Id == foodId, ct) is { } food)
+            var food = item.FoodId is { } id ? await db.Foods.Include(f => f.Nutrients).Include(f => f.Portions).SingleOrDefaultAsync(f => f.Id == id, ct) : null;
+            if (food is not null && !item.IsUserCorrected && r.CorrectedValues is null)
             {
-                Scale(item, food, grams);
+                var (baseAmount, quantity, unit, portion) = ResolveAmount(food, r.Quantity, r.Unit ?? item.QuantityUnit, r.PortionId, r.Grams);
+                ApplyFromFood(item, food, baseAmount);
+                (item.Quantity, item.QuantityUnit, item.PortionDescription) = (quantity, unit, portion);
             }
             else
             {
                 // Corrected or custom values: scale proportionally from the existing portion.
-                var factor = grams / item.Grams;
+                var newBase = r.Grams ?? (r.Quantity is { } q && item.Quantity > 0 ? item.Grams * q / item.Quantity : item.Grams);
+                var factor = newBase / item.Grams;
                 Apply(item, new PortionNutrients(item.Calories * factor, item.ProteinGrams * factor, item.CarbohydrateGrams * factor,
                     item.FatGrams * factor, item.FibreGrams * factor));
+                item.Grams = Math.Round(newBase, 2);
+                item.Quantity = r.Quantity ?? item.Grams;
             }
 
-            item.Grams = grams;
+            item.PortionIsEstimate = false;
+        }
+
+        if (r.CorrectedValues is { } v)
+        {
+            Apply(item, v);
+            item.IsUserCorrected = true;
         }
 
         await db.SaveChangesAsync(ct);
@@ -242,12 +409,24 @@ public sealed class MealService(LumaDbContext db, IAuditLog audit)
     private async Task<MealItem> BuildItemAsync(Guid userId, MealItemRequest r, CancellationToken ct)
     {
         if (r.FoodId is not { } foodId) throw new ApiException(400, "food_id_required");
-        var food = await db.Foods.Include(f => f.Nutrients)
-                       .SingleOrDefaultAsync(f => f.Id == foodId && (f.CreatedByUserId == null || f.CreatedByUserId == userId), ct)
-                   ?? throw new ApiException(404, "food_not_found");
+        var food = await foods.GetFoodAsync(userId, foodId, ct);
+        var (baseAmount, quantity, unit, portion) = ResolveAmount(food, r.Quantity, r.Unit, r.PortionId, r.Grams);
 
-        var item = new MealItem { FoodId = food.Id, FoodName = food.Name, Source = food.Source, Grams = r.Grams };
-        Scale(item, food, r.Grams);
+        var item = new MealItem
+        {
+            FoodId = food.Id,
+            FoodName = food.Brand is { } b ? $"{food.Name} ({b})" : food.Name,
+            Source = food.Source?.Name ?? "",
+            IsVerifiedSource = food.Source?.IsVerified == true,
+            Quantity = quantity,
+            QuantityUnit = unit,
+            PortionDescription = portion,
+            BaseUnit = food.BaseUnit,
+            EntryMethod = r.EntryMethod,
+            CookingMethod = r.CookingMethod,
+            PortionIsEstimate = r.PortionIsEstimate,
+        };
+        ApplyFromFood(item, food, baseAmount);
         if (r.CorrectedValues is { } v)
         {
             Apply(item, v);
@@ -257,20 +436,40 @@ public sealed class MealService(LumaDbContext db, IAuditLog audit)
         return item;
     }
 
+    /// <summary>Resolves the requested amount to the food's base unit via the pure <see cref="PortionCalculator"/>.</summary>
+    private static (double BaseAmount, double Quantity, QuantityUnit Unit, string? Portion) ResolveAmount(
+        Food food, double? quantity, QuantityUnit? unit, Guid? portionId, double? legacyGrams)
+    {
+        if (quantity is null && legacyGrams is { } g)
+        {
+            var legacyUnit = food.BaseUnit == BaseUnit.Millilitre ? QuantityUnit.Millilitre : QuantityUnit.Gram;
+            return (g, g, legacyUnit, null);
+        }
+
+        if (quantity is not { } q) throw new ApiException(400, "quantity_required");
+        var u = unit ?? (food.BaseUnit == BaseUnit.Millilitre ? QuantityUnit.Millilitre : QuantityUnit.Gram);
+        var portion = portionId is { } pid ? food.Portions.SingleOrDefault(p => p.Id == pid) : null;
+        if (portionId is not null && portion is null) throw new ApiException(400, "portion_not_found");
+        var option = portion is null ? null : new PortionOption(portion.Id, portion.Description, portion.AmountInBaseUnit);
+        var result = PortionCalculator.ToBaseAmount(food.BaseUnit, q, u, option);
+        if (result.BaseAmount is not { } baseAmount) throw new ApiException(400, result.Error ?? "invalid_quantity");
+        if (baseAmount > 5000) throw new ApiException(400, "quantity_too_large");
+        return (Math.Round(baseAmount, 2), q, u, portion?.Description);
+    }
+
+    private static void ApplyFromFood(MealItem item, Food food, double baseAmount)
+    {
+        item.Grams = baseAmount;
+        item.Calories = PortionCalculator.Scale(FoodService.Nutrient(food, NutrientKind.EnergyKcal), baseAmount);
+        item.ProteinGrams = PortionCalculator.Scale(FoodService.Nutrient(food, NutrientKind.Protein), baseAmount);
+        item.CarbohydrateGrams = PortionCalculator.Scale(FoodService.Nutrient(food, NutrientKind.Carbohydrate), baseAmount);
+        item.FatGrams = PortionCalculator.Scale(FoodService.Nutrient(food, NutrientKind.Fat), baseAmount);
+        item.FibreGrams = PortionCalculator.Scale(FoodService.Nutrient(food, NutrientKind.Fibre), baseAmount);
+    }
+
     private async Task<MealItem> FindItemAsync(Guid userId, Guid itemId, CancellationToken ct) =>
         await db.MealItems.Where(i => i.Id == itemId && db.Meals.Any(m => m.Id == i.MealId && m.UserId == userId)).SingleOrDefaultAsync(ct)
         ?? throw new ApiException(404, "meal_item_not_found");
-
-    /// <summary>Portion = per-100 g value x grams / 100. A nutrient the database doesn't report counts as 0.</summary>
-    private static void Scale(MealItem item, Food food, double grams)
-    {
-        double V(NutrientKind k) => Math.Round((food.Nutrients.SingleOrDefault(n => n.Nutrient == k)?.AmountPer100g ?? 0) * grams / 100, 2);
-        item.Calories = V(NutrientKind.EnergyKcal);
-        item.ProteinGrams = V(NutrientKind.Protein);
-        item.CarbohydrateGrams = V(NutrientKind.Carbohydrate);
-        item.FatGrams = V(NutrientKind.Fat);
-        item.FibreGrams = V(NutrientKind.Fibre);
-    }
 
     private static void Apply(MealItem item, PortionNutrients v)
     {
@@ -281,8 +480,9 @@ public sealed class MealService(LumaDbContext db, IAuditLog audit)
         item.FibreGrams = Math.Round(v.FibreGrams, 2);
     }
 
-    public static MealItemResponse ToResponse(MealItem i) => new(i.Id, i.FoodId, i.FoodName, i.Source, i.Grams, i.Calories,
-        i.ProteinGrams, i.CarbohydrateGrams, i.FatGrams, i.FibreGrams, i.IsUserCorrected);
+    public static MealItemResponse ToResponse(MealItem i) => new(i.Id, i.FoodId, i.FoodName, i.Source, i.IsVerifiedSource, i.Quantity, i.QuantityUnit,
+        i.PortionDescription, i.Grams, i.BaseUnit, i.Calories, i.ProteinGrams, i.CarbohydrateGrams, i.FatGrams, i.FibreGrams, i.IsUserCorrected,
+        i.EntryMethod, i.PortionIsEstimate, i.CookingMethod);
 
     public static MealResponse ToResponse(Meal m) => new(m.Id, m.Date, m.Type, m.Items.OrderBy(i => i.CreatedAt).Select(ToResponse).ToList(), NutritionTotals.Sum(m.Items));
 }

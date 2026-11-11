@@ -139,7 +139,7 @@ public class AccessControlTests(LumaApiFactory api)
         var food = (await a.GetFromJsonAsync<JsonElement>("/api/foods/search?q=banana", Json))[0];
         var meal = await (await a.PostAsJsonAsync("/api/meals", new { date = api.Clock.Today, mealType = "Snack", items = new[] { new { foodId = food.GetProperty("id").GetGuid(), grams = 100 } } }, Json))
             .Content.ReadFromJsonAsync<JsonElement>(Json);
-        var itemId = meal.GetProperty("items")[0].GetProperty("id").GetGuid();
+        var itemId = meal.GetProperty("meal").GetProperty("items")[0].GetProperty("id").GetGuid();
         Assert.Equal(HttpStatusCode.NotFound, (await b.DeleteAsync($"/api/meals/items/{itemId}")).StatusCode);
     }
 }
@@ -155,13 +155,13 @@ public class FoodTrackingTests(LumaApiFactory api)
         var today = api.Clock.Today;
 
         var foods = await c.GetFromJsonAsync<JsonElement>("/api/foods/search?q=banana", Json);
-        var banana = foods[0];
+        var banana = foods.EnumerateArray().First(f => f.GetProperty("name").GetString() == "Bananas, raw");
         Assert.Equal("USDA FoodData Central", banana.GetProperty("source").GetString());
         Assert.True(banana.GetProperty("isVerifiedSource").GetBoolean());
 
         var meal = await (await c.PostAsJsonAsync("/api/meals", new { date = today, mealType = "Breakfast", items = new[] { new { foodId = banana.GetProperty("id").GetGuid(), grams = 120 } } }, Json))
             .Content.ReadFromJsonAsync<JsonElement>(Json);
-        var item = meal.GetProperty("items")[0];
+        var item = meal.GetProperty("meal").GetProperty("items")[0];
         Assert.Equal(106.8, item.GetProperty("calories").GetDouble()); // 89 kcal/100 g x 1.2
 
         // Second item in the same meal (exercises insert through navigation on an existing meal).
@@ -356,5 +356,9 @@ public class PrivacyTests(LumaApiFactory api)
         Assert.False(await db.WeightEntries.AnyAsync(w => w.UserId == userId));
         Assert.False(await db.CalculationHistory.AnyAsync(h => h.UserId == userId));
         Assert.False(await db.AuditEvents.AnyAsync(a => a.UserId == userId));
+
+        // The deleted account's token no longer works.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.GetAsync("/api/consents")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.PostAsJsonAsync("/api/consents", new { type = "HealthDataProcessing", granted = true }, Json)).StatusCode);
     }
 }

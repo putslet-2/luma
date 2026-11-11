@@ -1,0 +1,206 @@
+double? _d(Object? v) => v == null ? null : (v as num).toDouble();
+int? _i(Object? v) => v == null ? null : (v as num).toInt();
+List<String> _strings(Object? v) => [for (final s in (v as List? ?? const [])) s as String];
+
+class Target {
+  Target.fromJson(Map<String, dynamic> j)
+    : safetyStatus = j['safetyStatus'] as String,
+      dailyCalories = _i(j['dailyCalories']),
+      minCalories = _i(j['minimumCaloriesInRange']),
+      maxCalories = _i(j['maximumCaloriesInRange']),
+      protein = _i(j['proteinGrams']),
+      carbohydrate = _i(j['carbohydrateGrams']),
+      fat = _i(j['fatGrams']),
+      fibre = _i(j['fibreGrams']),
+      clinicallyReviewed = j['ruleSetClinicallyReviewed'] as bool? ?? false,
+      explanation = _strings(j['explanation']);
+
+  final String safetyStatus;
+  final int? dailyCalories, minCalories, maxCalories, protein, carbohydrate, fat, fibre;
+  final bool clinicallyReviewed;
+  final List<String> explanation;
+  bool get approved => safetyStatus == 'Approved' && dailyCalories != null;
+}
+
+class Totals {
+  const Totals(this.calories, this.protein, this.carbohydrate, this.fat, this.fibre);
+  Totals.fromJson(Map<String, dynamic> j)
+    : calories = _d(j['calories']) ?? 0,
+      protein = _d(j['proteinGrams']) ?? 0,
+      carbohydrate = _d(j['carbohydrateGrams']) ?? 0,
+      fat = _d(j['fatGrams']) ?? 0,
+      fibre = _d(j['fibreGrams']) ?? 0;
+  static const zero = Totals(0, 0, 0, 0, 0);
+  final double calories, protein, carbohydrate, fat, fibre;
+  Totals operator +(Totals o) => Totals(calories + o.calories, protein + o.protein, carbohydrate + o.carbohydrate, fat + o.fat, fibre + o.fibre);
+}
+
+class Portion {
+  Portion.fromJson(Map<String, dynamic> j) : id = j['id'] as String, description = j['description'] as String, amount = _d(j['amountInBaseUnit'])!;
+  final String id;
+  final String description;
+  final double amount;
+}
+
+class Food {
+  Food.fromJson(Map<String, dynamic> j)
+    : id = j['id'] as String,
+      name = j['name'] as String,
+      brand = j['brand'] as String?,
+      source = j['source'] as String,
+      isVerified = j['isVerifiedSource'] as bool? ?? false,
+      baseUnit = j['baseUnit'] as String? ?? 'Gram',
+      kcal = _d(j['per100g']['energyKcal']),
+      protein = _d(j['per100g']['protein']),
+      carbohydrate = _d(j['per100g']['carbohydrate']),
+      fat = _d(j['per100g']['fat']),
+      fibre = _d(j['per100g']['fibre']),
+      portions = [for (final p in (j['portions'] as List? ?? const [])) Portion.fromJson(p as Map<String, dynamic>)];
+
+  final String id, name, source, baseUnit;
+  final String? brand;
+  final bool isVerified;
+  final double? kcal, protein, carbohydrate, fat, fibre;
+  final List<Portion> portions;
+  bool get isLiquid => baseUnit == 'Millilitre';
+  String get baseSymbol => isLiquid ? 'ml' : 'g';
+  String get displayName => brand == null ? name : '$name ($brand)';
+
+  /// Nutrition for an amount in the base unit, from the database's per-100 values.
+  Totals forAmount(double base) {
+    double s(double? per100) => (per100 ?? 0) * base / 100;
+    return Totals(s(kcal), s(protein), s(carbohydrate), s(fat), s(fibre));
+  }
+}
+
+class MealItem {
+  MealItem.fromJson(Map<String, dynamic> j)
+    : id = j['id'] as String,
+      foodName = j['foodName'] as String,
+      source = j['source'] as String? ?? '',
+      isVerified = j['isVerifiedSource'] as bool? ?? false,
+      quantity = _d(j['quantity']) ?? 0,
+      unit = j['unit'] as String? ?? 'Gram',
+      portionDescription = j['portionDescription'] as String?,
+      grams = _d(j['grams']) ?? 0,
+      baseUnit = j['baseUnit'] as String? ?? 'Gram',
+      totals = Totals(_d(j['calories']) ?? 0, _d(j['proteinGrams']) ?? 0, _d(j['carbohydrateGrams']) ?? 0, _d(j['fatGrams']) ?? 0, _d(j['fibreGrams']) ?? 0),
+      isUserCorrected = j['isUserCorrected'] as bool? ?? false,
+      entryMethod = j['entryMethod'] as String? ?? 'Search',
+      portionIsEstimate = j['portionIsEstimate'] as bool? ?? false;
+
+  final String id, foodName, source, unit, baseUnit, entryMethod;
+  final String? portionDescription;
+  final bool isVerified, isUserCorrected, portionIsEstimate;
+  final double quantity, grams;
+  final Totals totals;
+}
+
+class Meal {
+  Meal.fromJson(Map<String, dynamic> j)
+    : mealType = j['mealType'] as String,
+      items = [for (final i in j['items'] as List) MealItem.fromJson(i as Map<String, dynamic>)],
+      totals = Totals.fromJson(j['totals'] as Map<String, dynamic>);
+  final String mealType;
+  final List<MealItem> items;
+  final Totals totals;
+}
+
+class Dashboard {
+  Dashboard.fromJson(Map<String, dynamic> j)
+    : target = j['target'] == null ? null : Target.fromJson(j['target'] as Map<String, dynamic>),
+      consumed = Totals.fromJson(j['consumed'] as Map<String, dynamic>),
+      withinRange = j['withinFlexibleRange'] as bool? ?? false,
+      meals = [for (final m in j['meals']['meals'] as List) Meal.fromJson(m as Map<String, dynamic>)],
+      markedComplete = j['meals']['markedComplete'] as bool? ?? false,
+      weeklyExplanation = _strings(j['weeklyProgress']?['explanation']);
+  final Target? target;
+  final Totals consumed;
+  final bool withinRange, markedComplete;
+  final List<Meal> meals;
+  final List<String> weeklyExplanation;
+}
+
+/// One item in the meal being reviewed before saving. Nutrition shown here is computed from the
+/// database values of the chosen food; the server recomputes it when the meal is saved.
+class DraftEntry {
+  DraftEntry({
+    required this.detectedName,
+    required this.food,
+    required this.quantity,
+    required this.unit,
+    this.portionId,
+    this.isEstimate = false,
+    this.quantityMin,
+    this.quantityMax,
+    this.confidence,
+    this.cookingMethod = 'Unknown',
+    this.candidates = const [],
+    this.entryMethod = 'Search',
+  });
+
+  factory DraftEntry.fromDraftJson(Map<String, dynamic> j, String entryMethod) => DraftEntry(
+    detectedName: j['detectedName'] as String,
+    food: j['food'] == null ? null : Food.fromJson(j['food'] as Map<String, dynamic>),
+    quantity: _d(j['quantity'])!,
+    unit: j['unit'] as String,
+    portionId: j['portionId'] as String?,
+    isEstimate: j['isEstimate'] as bool? ?? false,
+    quantityMin: _d(j['quantityMin']),
+    quantityMax: _d(j['quantityMax']),
+    confidence: j['confidence'] as String?,
+    cookingMethod: j['cookingMethod'] as String? ?? 'Unknown',
+    candidates: [for (final c in (j['candidates'] as List? ?? const [])) Food.fromJson(c as Map<String, dynamic>)],
+    entryMethod: entryMethod,
+  );
+
+  final String detectedName;
+  Food? food;
+  double quantity;
+  String unit; // Gram | Millilitre | Portion
+  String? portionId;
+  bool isEstimate;
+  final double? quantityMin, quantityMax;
+  final String? confidence;
+  final String cookingMethod;
+  final List<Food> candidates;
+  final String entryMethod;
+
+  Portion? get portion => food?.portions.where((p) => p.id == portionId).firstOrNull;
+
+  /// Amount in the food's base unit, or null when it can't be resolved (needs a portion, or g/ml mismatch).
+  double? get baseAmount {
+    final f = food;
+    if (f == null || quantity <= 0) return null;
+    if (unit == 'Portion') return portion == null ? null : quantity * portion!.amount;
+    if ((unit == 'Gram' && f.isLiquid) || (unit == 'Millilitre' && !f.isLiquid)) return null;
+    return quantity;
+  }
+
+  Totals? get totals => baseAmount == null ? null : food!.forAmount(baseAmount!);
+  bool get ready => totals != null;
+
+  Map<String, dynamic> toRequest() => {
+    'foodId': food!.id,
+    'quantity': quantity,
+    'unit': unit,
+    if (portionId != null && unit == 'Portion') 'portionId': portionId,
+    'entryMethod': entryMethod,
+    'cookingMethod': cookingMethod,
+    'portionIsEstimate': isEstimate,
+  };
+}
+
+class MealDraft {
+  MealDraft.fromJson(Map<String, dynamic> j)
+    : source = j['source'] as String,
+      photoId = j['photoId'] as String?,
+      mealType = j['mealType'] as String?,
+      items = [for (final i in j['items'] as List) DraftEntry.fromDraftJson(i as Map<String, dynamic>, j['source'] as String)],
+      unrecognised = _strings(j['unrecognised']),
+      notices = _strings(j['notices']);
+  final String source;
+  final String? photoId, mealType;
+  final List<DraftEntry> items;
+  final List<String> unrecognised, notices;
+}

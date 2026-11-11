@@ -77,8 +77,18 @@ public sealed class NutritionController(NutritionTargetService targets, WeeklyRe
 [ApiController, Route("api/foods"), Authorize(Policy = ConsentPolicies.HealthData)]
 public sealed class FoodsController(FoodService foods) : ControllerBase
 {
+    /// <summary>Search by food name and/or brand.</summary>
     [HttpGet("search")]
     public Task<IReadOnlyList<FoodResponse>> Search([FromQuery] string q, CancellationToken ct) => foods.SearchAsync(User.UserId(), q ?? "", ct);
+
+    /// <summary>Food details including standard portions.</summary>
+    [HttpGet("{id:guid}")]
+    public async Task<FoodResponse> Get(Guid id, CancellationToken ct) => FoodService.ToResponse(await foods.GetFoodAsync(User.UserId(), id, ct));
+
+    /// <summary>Packaged food by barcode (GTIN/UPC/EAN). Extension point for a future scanner.</summary>
+    [HttpGet("barcode/{code}")]
+    public async Task<ActionResult<FoodResponse>> Barcode(string code, CancellationToken ct) =>
+        await foods.LookupBarcodeAsync(code, ct) is { } f ? f : NotFound();
 
     /// <summary>A user-entered food. Always labelled as user-entered, never as verified database data.</summary>
     [HttpPost]
@@ -86,10 +96,21 @@ public sealed class FoodsController(FoodService foods) : ControllerBase
 }
 
 [ApiController, Route("api/meals"), Authorize(Policy = ConsentPolicies.HealthData)]
-public sealed class MealsController(MealService meals, TimeProvider clock) : ControllerBase
+public sealed class MealsController(MealService meals, MealLoggingService logging, TimeProvider clock) : ControllerBase
 {
+    /// <summary>Saves confirmed items (from search, text or photo). Send an IdempotencyKey to make retries safe.</summary>
     [HttpPost]
-    public Task<MealResponse> Create(CreateMealRequest r, CancellationToken ct) => meals.AddAsync(User.UserId(), r, ct);
+    public Task<SaveMealResponse> Create(CreateMealRequest r, CancellationToken ct) => meals.AddAsync(User.UserId(), r, ct);
+
+    /// <summary>"I ate 100 g rice and a grilled chicken breast" → a draft to review. Saves nothing.</summary>
+    [HttpPost("parse-text"), EnableRateLimiting("ai")]
+    public Task<MealDraftResponse> ParseText(ParseMealTextRequest r, CancellationToken ct) =>
+        logging.ParseTextAsync(User.UserId(), r, Request.Language(), ct);
+
+    /// <summary>Meal photo → a draft with estimated portions to review. Saves nothing but the (encrypted, short-lived) photo.</summary>
+    [HttpPost("analyze-photo"), EnableRateLimiting("ai"), RequestSizeLimit(6 * 1024 * 1024)]
+    public Task<MealDraftResponse> AnalyzePhoto(IFormFile photo, CancellationToken ct) =>
+        logging.AnalyzePhotoAsync(User.UserId(), photo, Request.Language(), ct);
 
     [HttpGet("daily")]
     public Task<DailyMealsResponse> Daily([FromQuery] DateOnly? date, CancellationToken ct) =>

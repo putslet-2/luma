@@ -1,0 +1,706 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:uuid/uuid.dart';
+
+import '../api/api.dart';
+import '../api/models.dart';
+import '../state/session.dart';
+import '../ui/widgets.dart';
+
+/// Entry point for logging a meal: search the database, describe it in words, or use a photo.
+/// Every path ends in [ConfirmMealScreen]; nothing is saved before the user confirms.
+class LogMealScreen extends StatefulWidget {
+  const LogMealScreen({super.key, required this.mealType, required this.date});
+  final String mealType;
+  final String date;
+  @override
+  State<LogMealScreen> createState() => _LogMealScreenState();
+}
+
+class _LogMealScreenState extends State<LogMealScreen> {
+  Future<void> _review(List<DraftEntry> items, {MealDraft? draft}) async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => ConfirmMealScreen(mealType: draft?.mealType ?? widget.mealType, date: widget.date, initial: items, draft: draft),
+      ),
+    );
+    // Only close this screen if it is still the one on top (guards against double pops).
+    if (saved == true && mounted && (ModalRoute.of(context)?.isCurrent ?? false)) Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) => DefaultTabController(
+    length: 3,
+    child: Scaffold(
+      appBar: AppBar(
+        title: Text('${context.t('logMeal')} · ${context.t('Meal_${widget.mealType}')}'),
+        bottom: TabBar(
+          tabs: [
+            Tab(icon: const Icon(Icons.search), text: context.t('modeSearch')),
+            Tab(icon: const Icon(Icons.edit_note), text: context.t('modeDescribe')),
+            Tab(icon: const Icon(Icons.photo_camera_outlined), text: context.t('modePhoto')),
+          ],
+        ),
+      ),
+      body: TabBarView(
+        children: [
+          FoodSearchPanel(onPick: (food) => _review([draftForFood(food)])),
+          _DescribePanel(onDraft: (d) => _review(d.items, draft: d)),
+          _PhotoPanel(onDraft: (d) => _review(d.items, draft: d)),
+        ],
+      ),
+    ),
+  );
+}
+
+/// A new review item for a food the user picked: one standard serving if the database has one, else 100 g/ml.
+DraftEntry draftForFood(Food food) {
+  final serving = food.portions.isNotEmpty ? food.portions.first : null;
+  return DraftEntry(
+    detectedName: food.name,
+    food: food,
+    quantity: serving != null ? 1 : 100,
+    unit: serving != null ? 'Portion' : (food.isLiquid ? 'Millilitre' : 'Gram'),
+    portionId: serving?.id,
+  );
+}
+
+// ------------------------------------------------------------------- Search
+
+/// Searches the food database by name or brand, with barcode lookup and custom foods.
+class FoodSearchPanel extends StatefulWidget {
+  const FoodSearchPanel({super.key, required this.onPick, this.initialQuery = ''});
+  final ValueChanged<Food> onPick;
+  final String initialQuery;
+  @override
+  State<FoodSearchPanel> createState() => _FoodSearchPanelState();
+}
+
+class _FoodSearchPanelState extends State<FoodSearchPanel> {
+  late final _query = TextEditingController(text: widget.initialQuery);
+  final _barcode = TextEditingController();
+  Timer? _debounce;
+  List<Food>? _results;
+  bool _loading = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialQuery.length >= 2) _search(widget.initialQuery);
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  void _onChanged(String q) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 400), () => _search(q));
+  }
+
+  Future<void> _search(String q) async {
+    if (q.trim().length < 2) return setState(() => _results = null);
+    setState(() => _loading = true);
+    try {
+      final r = await context.api.searchFoods(q);
+      if (mounted && _query.text == q) {
+        setState(() {
+          _results = r;
+          _error = null;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _error = context.session.t('networkError'));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _pick(Food f) async {
+    try {
+      widget.onPick(await context.api.food(f.id)); // loads standard portions
+    } catch (_) {
+      widget.onPick(f);
+    }
+  }
+
+  Future<void> _lookupBarcode() async {
+    final code = _barcode.text.trim();
+    if (code.isEmpty) return;
+    try {
+      final f = await context.api.barcode(code);
+      if (!mounted) return;
+      if (f == null) {
+        setState(() => _error = context.session.t('barcodeNotFound'));
+      } else {
+        await _pick(f);
+      }
+    } on ApiException {
+      setState(() => _error = context.session.t('barcodeNotFound'));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AppPage(
+    children: [
+      TextField(
+        controller: _query,
+        autofocus: widget.initialQuery.isEmpty,
+        onChanged: _onChanged,
+        decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: context.t('searchFoods')),
+      ),
+      ErrorLine(_error),
+      if (_loading) const LinearProgressIndicator(),
+      if (_results != null && _results!.isEmpty && !_loading) Muted(context.t('noResults')),
+      for (final f in _results ?? const <Food>[])
+        Card(
+          child: ListTile(
+            onTap: () => _pick(f),
+            title: Text(f.name),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (f.brand != null) Text(f.brand!),
+                const SizedBox(height: 4),
+                SourceBadge(food: f),
+              ],
+            ),
+            trailing: Text('${f.kcal?.round() ?? '–'} kcal\n/100 ${f.baseSymbol}', textAlign: TextAlign.right),
+          ),
+        ),
+      Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _barcode,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(labelText: context.t('barcode')),
+            ),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton(onPressed: _lookupBarcode, child: Text(context.t('lookUp'))),
+        ],
+      ),
+      OutlinedButton.icon(
+        icon: const Icon(Icons.add),
+        label: Text(context.t('createFood')),
+        onPressed: () async {
+          final f = await Navigator.of(context).push<Food>(MaterialPageRoute(builder: (_) => const CreateFoodScreen()));
+          if (f != null) widget.onPick(f);
+        },
+      ),
+      Muted(context.t('dataSource')),
+    ],
+  );
+}
+
+class SourceBadge extends StatelessWidget {
+  const SourceBadge({super.key, required this.food});
+  final Food food;
+  @override
+  Widget build(BuildContext context) => Badge2(food.isVerified ? context.t('verified') : context.t('yourFood'), accent: !food.isVerified);
+}
+
+// ------------------------------------------------------------------- Describe
+
+class _AiGate extends StatefulWidget {
+  const _AiGate({required this.child});
+  final Widget child;
+  @override
+  State<_AiGate> createState() => _AiGateState();
+}
+
+class _AiGateState extends State<_AiGate> {
+  bool? _consent;
+
+  @override
+  void initState() {
+    super.initState();
+    context.api.consents().then((c) => setState(() => _consent = c['AiCoach'] == true)).catchError((_) => setState(() => _consent = false));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_consent == null) return const Center(child: CircularProgressIndicator());
+    if (_consent!) return widget.child;
+    return AppPage(
+      children: [
+        Section(
+          children: [
+            Text(context.t('coachConsentTitle'), style: Theme.of(context).textTheme.titleMedium),
+            Text(context.t('coachConsentBody')),
+          ],
+        ),
+        FilledButton(
+          onPressed: () async {
+            await context.api.setConsent('AiCoach', true);
+            setState(() => _consent = true);
+          },
+          child: Text(context.t('enableAi')),
+        ),
+      ],
+    );
+  }
+}
+
+String aiError(Session s, Object e) => e is ApiException && e.code == 'ai_unavailable' ? s.t('aiUnavailable') : s.t('genericError');
+
+class _DescribePanel extends StatefulWidget {
+  const _DescribePanel({required this.onDraft});
+  final ValueChanged<MealDraft> onDraft;
+  @override
+  State<_DescribePanel> createState() => _DescribePanelState();
+}
+
+class _DescribePanelState extends State<_DescribePanel> {
+  final _text = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _go() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      widget.onDraft(await context.api.parseText(_text.text.trim()));
+    } catch (e) {
+      setState(() => _error = aiError(context.session, e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _AiGate(
+    child: AppPage(
+      children: [
+        Muted(context.t('describeHelp')),
+        TextField(
+          controller: _text,
+          minLines: 3,
+          maxLines: 6,
+          maxLength: 1000,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(hintText: context.t('describeHint')),
+        ),
+        ErrorLine(_error),
+        FilledButton.icon(
+          onPressed: _busy || _text.text.trim().length < 2 ? null : _go,
+          icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.auto_awesome),
+          label: Text(context.t(_busy ? 'analyzing' : 'understand')),
+        ),
+      ],
+    ),
+  );
+}
+
+// ------------------------------------------------------------------- Photo
+
+class _PhotoPanel extends StatefulWidget {
+  const _PhotoPanel({required this.onDraft});
+  final ValueChanged<MealDraft> onDraft;
+  @override
+  State<_PhotoPanel> createState() => _PhotoPanelState();
+}
+
+class _PhotoPanelState extends State<_PhotoPanel> {
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _pick(ImageSource source) async {
+    // Downscale on the device: smaller upload, and enough detail for recognition.
+    final file = await ImagePicker().pickImage(source: source, maxWidth: 1600, maxHeight: 1600, imageQuality: 85);
+    if (file == null || !mounted) return;
+    final api = context.api;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      widget.onDraft(await api.analyzePhoto(await file.readAsBytes(), file.name));
+    } catch (e) {
+      setState(() => _error = aiError(context.session, e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _AiGate(
+    child: AppPage(
+      children: [
+        Muted(context.t('photoHelp')),
+        Badge2(context.t('photoDisclaimer'), accent: true),
+        if (_busy) ...[const LinearProgressIndicator(), Muted(context.t('analyzing'))],
+        ErrorLine(_error),
+        FilledButton.icon(onPressed: _busy ? null : () => _pick(ImageSource.camera), icon: const Icon(Icons.photo_camera), label: Text(context.t('takePhoto'))),
+        OutlinedButton.icon(
+          onPressed: _busy ? null : () => _pick(ImageSource.gallery),
+          icon: const Icon(Icons.photo_library_outlined),
+          label: Text(context.t('choosePhoto')),
+        ),
+      ],
+    ),
+  );
+}
+
+// ------------------------------------------------------------------- Confirm
+
+/// Shows every item with its portion and database nutrition. The user can edit, swap or delete items,
+/// then saves once. A per-screen idempotency key means double taps or retries can't duplicate the meal.
+class ConfirmMealScreen extends StatefulWidget {
+  const ConfirmMealScreen({super.key, required this.mealType, required this.date, required this.initial, this.draft});
+  final String mealType;
+  final String date;
+  final List<DraftEntry> initial;
+  final MealDraft? draft;
+  @override
+  State<ConfirmMealScreen> createState() => _ConfirmMealScreenState();
+}
+
+class _ConfirmMealScreenState extends State<ConfirmMealScreen> {
+  late final List<DraftEntry> _items = [...widget.initial];
+  late String _mealType = widget.mealType;
+  final String _idempotencyKey = const Uuid().v4();
+  bool _saving = false;
+  String? _error;
+
+  Totals get _totals => _items.map((i) => i.totals ?? Totals.zero).fold(Totals.zero, (a, b) => a + b);
+
+  Future<void> _save() async {
+    if (_saving) return; // a second tap before the button disables must not save or pop twice
+    final ready = _items.where((i) => i.ready).toList();
+    if (ready.isEmpty || ready.length != _items.length) return setState(() => _error = context.session.t('nothingToSave'));
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await context.api.saveMeal({
+        'date': widget.date,
+        'mealType': _mealType,
+        'idempotencyKey': _idempotencyKey,
+        if (widget.draft?.photoId != null) 'photoId': widget.draft!.photoId,
+        'items': [for (final i in ready) i.toRequest()],
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.session.t('mealSaved'))));
+      if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.of(context).pop(true);
+    } catch (_) {
+      // Safe to retry: the same idempotency key is reused, so a save that did reach the server is not repeated.
+      setState(() => _error = context.session.t('networkError'));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _chooseFood(DraftEntry item) async {
+    final food = await showModalBottomSheet<Food>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => FractionallySizedBox(
+        heightFactor: 0.9,
+        child: Column(
+          children: [
+            if (item.candidates.isNotEmpty)
+              SizedBox(
+                height: 64,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.all(12),
+                  children: [
+                    for (final c in item.candidates)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ActionChip(
+                          label: Text(c.displayName, overflow: TextOverflow.ellipsis),
+                          onPressed: () async {
+                            final full = await context.api.food(c.id);
+                            if (ctx.mounted) Navigator.of(ctx).pop(full);
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            Expanded(
+              child: FoodSearchPanel(initialQuery: item.detectedName, onPick: (f) => Navigator.of(ctx).pop(f)),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (food == null) return;
+    setState(() {
+      item.food = food;
+      item.isEstimate = item.isEstimate && item.unit != 'Portion';
+      if (item.unit == 'Portion') {
+        item.portionId = food.portions.isNotEmpty ? food.portions.first.id : null;
+      } else if ((item.unit == 'Gram') == food.isLiquid) {
+        item.unit = food.isLiquid ? 'Millilitre' : 'Gram';
+      }
+    });
+  }
+
+  Future<void> _addAnother() async {
+    final food = await showModalBottomSheet<Food>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => FractionallySizedBox(heightFactor: 0.9, child: FoodSearchPanel(onPick: (f) => Navigator.of(ctx).pop(f))),
+    );
+    if (food != null) setState(() => _items.add(draftForFood(food)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final totals = _totals;
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: Text(context.t('reviewMeal'))),
+      body: AppPage(
+        children: [
+          Choice<String>(
+            options: {
+              for (final m in const ['Breakfast', 'Lunch', 'Dinner', 'Snack']) m: context.t('Meal_$m'),
+            },
+            value: _mealType,
+            onChanged: (v) => setState(() => _mealType = v),
+          ),
+          for (final n in widget.draft?.notices ?? const <String>[]) Muted('ⓘ $n'),
+          for (final u in widget.draft?.unrecognised ?? const <String>[]) Muted(context.t('notUnderstood', {'text': u}), color: theme.colorScheme.error),
+          for (final item in _items)
+            _DraftItemCard(
+              key: ObjectKey(item),
+              item: item,
+              source: widget.draft?.source,
+              onChanged: () => setState(() {}),
+              onChooseFood: () => _chooseFood(item),
+              onDelete: () => setState(() => _items.remove(item)),
+            ),
+          OutlinedButton.icon(onPressed: _addAnother, icon: const Icon(Icons.add), label: Text(context.t('addAnother'))),
+          Section(
+            soft: true,
+            children: [
+              Label(context.t('estimatedTotals')),
+              Text('${totals.calories.round()} kcal', style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+              Muted(
+                '${context.t('protein')} ${fmtNum(totals.protein, 1)} g · ${context.t('carbohydrate')} ${fmtNum(totals.carbohydrate, 1)} g · '
+                '${context.t('fat')} ${fmtNum(totals.fat, 1)} g · ${context.t('fibre')} ${fmtNum(totals.fibre, 1)} g',
+              ),
+              if (_items.any((i) => i.isEstimate)) Muted(context.t('photoDisclaimer')),
+            ],
+          ),
+          ErrorLine(_error),
+          FilledButton(
+            onPressed: _saving || _items.isEmpty || _items.any((i) => !i.ready) ? null : _save,
+            child: _saving ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : Text(context.t('saveMeal')),
+          ),
+          Muted(context.t('dataSource')),
+        ],
+      ),
+    );
+  }
+}
+
+class _DraftItemCard extends StatefulWidget {
+  const _DraftItemCard({super.key, required this.item, required this.onChanged, required this.onChooseFood, required this.onDelete, this.source});
+  final DraftEntry item;
+  final String? source;
+  final VoidCallback onChanged, onChooseFood, onDelete;
+  @override
+  State<_DraftItemCard> createState() => _DraftItemCardState();
+}
+
+class _DraftItemCardState extends State<_DraftItemCard> {
+  late final _qty = TextEditingController(text: _fmt(widget.item.quantity));
+
+  String _fmt(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+    final food = item.food;
+    final theme = Theme.of(context);
+    final totals = item.totals;
+    final units = <String, String>{
+      if (food == null || !food.isLiquid) 'Gram': context.t('unitGram'),
+      if (food == null || food.isLiquid) 'Millilitre': context.t('unitMillilitre'),
+      if (food != null && food.portions.isNotEmpty) 'Portion': context.t('unitPortion'),
+    };
+    final mismatch = food != null && !units.containsKey(item.unit) && item.unit != 'Portion';
+
+    return Section(
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(food?.displayName ?? item.detectedName, style: theme.textTheme.titleMedium),
+                  if (widget.source != null && food != null && food.name != item.detectedName)
+                    Muted(context.t(widget.source == 'Photo' ? 'aiSaw' : 'youSaid', {'name': item.detectedName})),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      if (food != null) SourceBadge(food: food),
+                      if (item.isEstimate) Badge2(context.t('estimatedPortion'), accent: true),
+                      if (item.isEstimate && item.confidence != null) Badge2(context.t('confidence_${item.confidence}'), accent: true),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            IconButton(tooltip: context.t('remove'), icon: const Icon(Icons.delete_outline), onPressed: widget.onDelete),
+          ],
+        ),
+        if (food == null) ...[
+          Muted(context.t('chooseFood'), color: theme.colorScheme.error),
+          FilledButton.tonal(onPressed: widget.onChooseFood, child: Text(context.t('chooseFood'))),
+        ] else ...[
+          Row(
+            children: [
+              SizedBox(
+                width: 90,
+                child: TextField(
+                  controller: _qty,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(),
+                  onChanged: (v) {
+                    item.quantity = parseNum(v) ?? 0;
+                    item.isEstimate = false; // the user corrected the portion
+                    widget.onChanged();
+                  },
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: DropdownButton<String>(
+                  isExpanded: true,
+                  value: units.containsKey(item.unit) ? item.unit : null,
+                  hint: Text(food.baseSymbol),
+                  items: [for (final e in units.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+                  onChanged: (u) {
+                    if (u == null) return;
+                    item.unit = u;
+                    item.isEstimate = false;
+                    if (u == 'Portion') item.portionId ??= food.portions.first.id;
+                    widget.onChanged();
+                  },
+                ),
+              ),
+            ],
+          ),
+          if (item.unit == 'Portion' && food.portions.isNotEmpty)
+            DropdownButton<String>(
+              isExpanded: true,
+              value: item.portion?.id,
+              hint: Text(context.t('choosePortion')),
+              items: [for (final p in food.portions) DropdownMenuItem(value: p.id, child: Text('${p.description} (${_fmt(p.amount)} ${food.baseSymbol})'))],
+              onChanged: (id) {
+                item.portionId = id;
+                widget.onChanged();
+              },
+            ),
+          if (mismatch) Muted(context.t('unitMismatch', {'unit': food.baseSymbol}), color: theme.colorScheme.error),
+          if (item.unit == 'Portion' && item.portion == null) Muted(context.t('choosePortion'), color: theme.colorScheme.error),
+          if (item.isEstimate && item.quantityMin != null && item.quantityMax != null)
+            Muted(context.t('likelyRange', {'min': _fmt(item.quantityMin!), 'max': _fmt(item.quantityMax!), 'unit': food.baseSymbol})),
+          if (totals != null)
+            Text(
+              '${totals.calories.round()} kcal · ${context.t('protein')} ${fmtNum(totals.protein, 1)} g · ${context.t('carbohydrate')} ${fmtNum(totals.carbohydrate, 1)} g · '
+              '${context.t('fat')} ${fmtNum(totals.fat, 1)} g · ${context.t('fibre')} ${fmtNum(totals.fibre, 1)} g',
+              style: theme.textTheme.bodySmall,
+            ),
+          TextButton.icon(onPressed: widget.onChooseFood, icon: const Icon(Icons.swap_horiz), label: Text(context.t('changeFood'))),
+        ],
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------------------- Custom food
+
+class CreateFoodScreen extends StatefulWidget {
+  const CreateFoodScreen({super.key});
+  @override
+  State<CreateFoodScreen> createState() => _CreateFoodScreenState();
+}
+
+class _CreateFoodScreenState extends State<CreateFoodScreen> {
+  final _c = {
+    for (final k in ['name', 'brand', 'kcal', 'protein', 'carbs', 'fat', 'fibre', 'serving', 'servingName']) k: TextEditingController(),
+  };
+  String _baseUnit = 'Gram';
+  String? _error;
+
+  Future<void> _save() async {
+    double n(String k) => parseNum(_c[k]!.text) ?? 0;
+    try {
+      final food = await context.api.createFood({
+        'name': _c['name']!.text.trim(),
+        if (_c['brand']!.text.trim().isNotEmpty) 'brand': _c['brand']!.text.trim(),
+        'energyKcalPer100g': n('kcal'),
+        'proteinPer100g': n('protein'),
+        'carbohydratePer100g': n('carbs'),
+        'fatPer100g': n('fat'),
+        'fibrePer100g': n('fibre'),
+        'baseUnit': _baseUnit,
+        'servingSize': ?parseNum(_c['serving']!.text),
+        if (_c['servingName']!.text.trim().isNotEmpty) 'servingDescription': _c['servingName']!.text.trim(),
+      });
+      if (mounted) Navigator.of(context).pop(food);
+    } catch (_) {
+      setState(() => _error = context.session.t('genericError'));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final unit = _baseUnit == 'Gram' ? 'g' : 'ml';
+    TextField f(String key, String label, {bool number = true}) => TextField(
+      controller: _c[key],
+      keyboardType: number ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.text,
+      decoration: InputDecoration(labelText: label),
+      onChanged: (_) => setState(() {}),
+    );
+    return Scaffold(
+      appBar: AppBar(title: Text(context.t('createFood'))),
+      body: AppPage(
+        children: [
+          Muted(context.t('userEnteredNote')),
+          Section(
+            children: [
+              f('name', context.t('foodName'), number: false),
+              f('brand', context.t('brand'), number: false),
+              Choice<String>(
+                label: context.t('measuredIn'),
+                options: const {'Gram': 'g', 'Millilitre': 'ml'},
+                value: _baseUnit,
+                onChanged: (v) => setState(() => _baseUnit = v),
+              ),
+              f('kcal', 'kcal / 100 $unit'),
+              f('protein', '${context.t('protein')} g / 100 $unit'),
+              f('carbs', '${context.t('carbohydrate')} g / 100 $unit'),
+              f('fat', '${context.t('fat')} g / 100 $unit'),
+              f('fibre', '${context.t('fibre')} g / 100 $unit'),
+              f('serving', '${context.t('servingSize')} ($unit)'),
+              f('servingName', context.t('servingName'), number: false),
+            ],
+          ),
+          ErrorLine(_error),
+          FilledButton(onPressed: _c['name']!.text.trim().isEmpty || _c['kcal']!.text.isEmpty ? null : _save, child: Text(context.t('saveFood'))),
+        ],
+      ),
+    );
+  }
+}

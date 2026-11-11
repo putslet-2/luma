@@ -1,0 +1,127 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:http/http.dart' as http;
+
+import 'models.dart';
+
+/// The app only talks to the Luma backend. No AI or food-database credentials ever live in the app.
+const apiUrl = String.fromEnvironment('API_URL', defaultValue: 'http://localhost:5299');
+
+class ApiException implements Exception {
+  ApiException(this.status, this.code);
+  final int status;
+  final String code;
+  @override
+  String toString() => 'ApiException($status, $code)';
+}
+
+class Api {
+  Api({http.Client? client}) : _http = client ?? http.Client();
+
+  final http.Client _http;
+  String? token;
+  String language = 'en';
+  void Function()? onUnauthorized;
+
+  Map<String, String> _headers({bool json = false}) => {
+    'Accept': 'application/json',
+    'Accept-Language': language,
+    if (json) 'Content-Type': 'application/json',
+    if (token != null) 'Authorization': 'Bearer $token',
+  };
+
+  Future<dynamic> _send(String method, String path, [Object? body]) async {
+    final request = http.Request(method, Uri.parse('$apiUrl$path'))..headers.addAll(_headers(json: body != null));
+    if (body != null) request.body = jsonEncode(body);
+    return _handle(await http.Response.fromStream(await _http.send(request)));
+  }
+
+  dynamic _handle(http.Response res) {
+    if (res.statusCode == 401 && token != null) onUnauthorized?.call();
+    if (res.statusCode >= 400) {
+      var code = 'http_${res.statusCode}';
+      try {
+        final problem = jsonDecode(res.body) as Map<String, dynamic>;
+        code = (problem['code'] ?? problem['title'] ?? code) as String;
+      } catch (_) {}
+      throw ApiException(res.statusCode, code);
+    }
+    if (res.statusCode == 204 || res.body.isEmpty) return null;
+    return jsonDecode(utf8.decode(res.bodyBytes));
+  }
+
+  Future<dynamic> get(String path) => _send('GET', path);
+  Future<dynamic> post(String path, [Object? body]) => _send('POST', path, body ?? const {});
+  Future<dynamic> put(String path, [Object? body]) => _send('PUT', path, body ?? const {});
+  Future<dynamic> patch(String path, Object body) => _send('PATCH', path, body);
+  Future<dynamic> delete(String path) => _send('DELETE', path);
+
+  // --- Auth & consent
+  Future<String> login(String email, String password) async => (await post('/api/auth/login', {'email': email, 'password': password}))['accessToken'] as String;
+  Future<String> register(String email, String password, String lang) async =>
+      (await post('/api/auth/register', {'email': email, 'password': password, 'preferredLanguage': lang}))['accessToken'] as String;
+  Future<Map<String, bool>> consents() async => {for (final c in (await get('/api/consents')) as List) c['type'] as String: c['granted'] as bool};
+  Future<void> setConsent(String type, bool granted) => post('/api/consents', {'type': type, 'granted': granted});
+
+  // --- Profile & targets
+  Future<Map<String, dynamic>> profile() async => (await get('/api/profile')) as Map<String, dynamic>;
+  Future<Target> saveProfile(Map<String, dynamic> body) async => Target.fromJson((await put('/api/profile', body))['target'] as Map<String, dynamic>);
+  Future<Dashboard> dashboard(String date) async => Dashboard.fromJson(await get('/api/dashboard?date=$date') as Map<String, dynamic>);
+
+  // --- Foods
+  Future<List<Food>> searchFoods(String q) async => [
+    for (final f in (await get('/api/foods/search?q=${Uri.encodeQueryComponent(q)}')) as List) Food.fromJson(f as Map<String, dynamic>),
+  ];
+  Future<Food> food(String id) async => Food.fromJson(await get('/api/foods/$id') as Map<String, dynamic>);
+  Future<Food?> barcode(String code) async {
+    try {
+      return Food.fromJson(await get('/api/foods/barcode/${Uri.encodeComponent(code)}') as Map<String, dynamic>);
+    } on ApiException catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+
+  Future<Food> createFood(Map<String, dynamic> body) async => Food.fromJson(await post('/api/foods', body) as Map<String, dynamic>);
+
+  // --- Meal logging
+  Future<MealDraft> parseText(String text) async => MealDraft.fromJson(await post('/api/meals/parse-text', {'text': text}) as Map<String, dynamic>);
+
+  Future<MealDraft> analyzePhoto(Uint8List bytes, String filename) async {
+    final request = http.MultipartRequest('POST', Uri.parse('$apiUrl/api/meals/analyze-photo'))
+      ..headers.addAll(_headers())
+      ..files.add(http.MultipartFile.fromBytes('photo', bytes, filename: filename));
+    return MealDraft.fromJson(_handle(await http.Response.fromStream(await _http.send(request))) as Map<String, dynamic>);
+  }
+
+  Future<Map<String, dynamic>> saveMeal(Map<String, dynamic> body) async => (await post('/api/meals', body)) as Map<String, dynamic>;
+  Future<void> updateItem(String id, Map<String, dynamic> body) => patch('/api/meals/items/$id', body);
+  Future<void> deleteItem(String id) => delete('/api/meals/items/$id');
+  Future<void> setDayComplete(String date, bool complete) => put('/api/meals/days/$date/complete?complete=$complete');
+
+  // --- Progress
+  Future<List<Map<String, dynamic>>> weights() async => [for (final w in (await get('/api/weight-entries')) as List) w as Map<String, dynamic>];
+  Future<void> addWeight(String date, double weight, String unit) => post('/api/weight-entries', {'date': date, 'weight': weight, 'unit': unit});
+  Future<void> addActivity(String date, String type, int minutes) => post('/api/activity-entries', {'date': date, 'activityType': type, 'minutes': minutes});
+  Future<void> addWellbeing(String date, int energy, int hunger, int mood) =>
+      post('/api/wellbeing-entries', {'date': date, 'energy': energy, 'hunger': hunger, 'mood': mood});
+  Future<Map<String, dynamic>?> weeklyReview() async {
+    try {
+      return (await get('/api/nutrition/weekly-review')) as Map<String, dynamic>;
+    } on ApiException {
+      return null;
+    }
+  }
+
+  Future<void> acceptReview(String id) => post('/api/nutrition/weekly-review/$id/accept');
+  Future<void> rejectReview(String id) => post('/api/nutrition/weekly-review/$id/reject');
+
+  // --- Coach & privacy
+  Future<String> coach(List<Map<String, dynamic>> messages, String date) async =>
+      (await post('/api/coach/messages', {'messages': messages, 'date': date}))['reply'] as String;
+  Future<dynamic> exportData() => get('/api/me/export');
+  Future<void> deleteAccount() => delete('/api/me');
+}
+
+String isoDate(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';

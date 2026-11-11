@@ -247,7 +247,7 @@ public sealed class TrackingService(LumaDbContext db, NutritionRuleSet rules, IA
 
 // ---------------------------------------------------------------- GDPR
 
-public sealed class PrivacyService(LumaDbContext db)
+public sealed class PrivacyService(LumaDbContext db, Luma.Infrastructure.Photos.IPhotoStore photos)
 {
     /// <summary>Right of access / portability: everything Luma stores about the user, decrypted.</summary>
     public async Task<object> ExportAsync(Guid userId, CancellationToken ct)
@@ -268,6 +268,8 @@ public sealed class PrivacyService(LumaDbContext db)
             wellbeingEntries = await db.WellbeingEntries.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct),
             weeklyReviews = await db.WeeklyReviews.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct),
             userFoods = await db.Foods.AsNoTracking().Include(f => f.Nutrients).Where(f => f.CreatedByUserId == userId).ToListAsync(ct),
+            mealPhotos = await db.MealPhotos.AsNoTracking().Where(x => x.UserId == userId)
+                .Select(p => new { p.Id, p.MealId, p.ContentType, p.SizeBytes, p.CreatedAt, p.ExpiresAt, p.ImageDeletedAt, p.AnalysisJson }).ToListAsync(ct),
             auditEvents = await db.AuditEvents.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct),
         };
     }
@@ -275,6 +277,12 @@ public sealed class PrivacyService(LumaDbContext db)
     /// <summary>Right to erasure: deletes the account and all linked data (cascades), user foods and audit rows.</summary>
     public async Task DeleteAsync(Guid userId, CancellationToken ct)
     {
+        // Photo files live outside the database; remove them first.
+        foreach (var key in await db.MealPhotos.Where(p => p.UserId == userId && p.StorageKey != null).Select(p => p.StorageKey!).ToListAsync(ct))
+        {
+            await photos.DeleteAsync(key, ct);
+        }
+
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.Foods.Where(f => f.CreatedByUserId == userId).ExecuteDeleteAsync(ct);
         await db.AuditEvents.Where(a => a.UserId == userId).ExecuteDeleteAsync(ct);

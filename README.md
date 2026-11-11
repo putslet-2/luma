@@ -3,22 +3,22 @@
 | Folder | What |
 |---|---|
 | `backend/` | ASP.NET Core 10 API, PostgreSQL (EF Core), xUnit tests |
-| `backend/src/Luma.Nutrition` | Pure calculation engine: `INutritionCalculationService`, `IWeeklyProgressReviewService`, units, rules, EN/PT explanations |
-| `backend/src/Luma.Infrastructure` | Entities, `LumaDbContext` (schemas `account` / `health` / `nutrition`, encrypted columns), USDA client, Claude coach client |
+| `backend/src/Luma.Nutrition` | Pure calculation engine: `INutritionCalculationService`, `IWeeklyProgressReviewService`, units, rules, EN/PT explanations; `FoodLogging/` validation of AI output, portion maths, food matching |
+| `backend/src/Luma.Infrastructure` | Entities, `LumaDbContext` (schemas `account` / `health` / `nutrition`, encrypted columns), USDA client (search, portions, barcode), Claude coach + meal-understanding clients, encrypted photo store |
 | `backend/src/Luma.Api` | Controllers (thin), application services, JWT auth, consent policy, rate limits, GDPR export/delete |
 | `backend/docs/nutrition-calculation-assumptions.md` | Every formula, threshold and assumption |
-| `mobile/` | Expo (React Native) app for iOS, Android and web, English + Português |
+| `mobile/` | Flutter app (iOS, Android, web), English + Português |
 
 > The nutrition rule set is **not clinically reviewed**. See the assumptions doc before any real-user launch.
 
 ## Local setup (this machine)
 
-Installed per-user: Node 26 (`~/.local/node-v26.13.0-darwin-arm64`), .NET 10 SDK (`~/.dotnet`),
+Installed per-user: Flutter 3.47 (`~/.local/flutter`), .NET 10 SDK (`~/.dotnet`),
 PostgreSQL 18 (`~/.local/pgsql-18`, data in `~/.local/share/luma-pgdata`, dev-only `trust` auth on localhost).
 None of these were added to your shell `PATH`; add them to `~/.zprofile` if you want them in your own terminal:
 
 ```bash
-export PATH="$HOME/.dotnet:$HOME/.local/node-v26.13.0-darwin-arm64/bin:$HOME/.local/pgsql-18/bin:$PATH"
+export PATH="$HOME/.dotnet:$HOME/.local/flutter/bin:$HOME/.local/pgsql-18/bin:$PATH"
 ```
 
 Start PostgreSQL (after a reboot):
@@ -34,7 +34,7 @@ Already set for development: `Auth:SigningKey` (random) and `Usda:ApiKey` = `DEM
 ```bash
 cd backend/src/Luma.Api
 dotnet user-secrets set "Usda:ApiKey" "<your free key from fdc.nal.usda.gov/api-key-signup>"
-dotnet user-secrets set "Anthropic:ApiKey" "<your Anthropic API key>"   # enables the AI Coach
+dotnet user-secrets set "Anthropic:ApiKey" "<your Anthropic API key>"   # enables the AI Coach, meal text and photo logging
 ```
 
 ### Run
@@ -44,19 +44,21 @@ cd backend && dotnet run --project src/Luma.Api --launch-profile http      # htt
 ```
 
 ```bash
-cd mobile && npx expo start          # press i (iOS simulator), a (Android), w (web); scan QR with Expo Go
+cd mobile && flutter run -d chrome --web-port 8081 --dart-define=API_URL=http://localhost:5299
 ```
 
-On a physical phone set `EXPO_PUBLIC_API_URL=http://<your-mac-ip>:5299` before `npx expo start`.
+For a phone, use `flutter run` with the device connected and `--dart-define=API_URL=http://<your-mac-ip>:5299`.
+iOS builds also need CocoaPods (`brew install cocoapods` or `sudo gem install cocoapods`), which isn't installed yet.
+The web port must be 8081 in development because that is the origin the API allows (CORS).
 
 ### Test
 
 ```bash
-cd backend && dotnet test            # 211 unit tests + 23 integration tests (uses database luma_test)
+cd backend && dotnet test            # 256 unit tests + 42 integration tests (uses database luma_test)
 ```
 
 ```bash
-cd mobile && npx tsc --noEmit && npx expo lint
+cd mobile && flutter analyze && flutter test
 ```
 
 ## API
@@ -64,16 +66,29 @@ cd mobile && npx tsc --noEmit && npx expo lint
 `POST /api/auth/register|login` · `GET/POST /api/consents` · `GET/PUT /api/profile` ·
 `GET /api/nutrition/targets/current` · `POST /api/nutrition/calculate` · `GET /api/nutrition/history` ·
 `GET /api/nutrition/weekly-review` · `POST /api/nutrition/weekly-review/{id}/accept|reject` ·
-`GET /api/foods/search?q=` · `POST /api/foods` · `POST /api/meals` · `GET /api/meals/daily` · `GET /api/meals/history` ·
+`GET /api/foods/search?q=` (name or brand) · `GET /api/foods/{id}` (with portions) · `GET /api/foods/barcode/{code}` · `POST /api/foods` ·
+`POST /api/meals/parse-text` · `POST /api/meals/analyze-photo` (drafts only — nothing saved) ·
+`POST /api/meals` (the single save path; send `idempotencyKey`) · `GET /api/meals/daily` · `GET /api/meals/history` ·
 `PATCH|DELETE /api/meals/items/{id}` · `PUT /api/meals/days/{date}/complete` ·
 `POST|GET /api/weight-entries` · `POST /api/activity-entries` · `POST /api/wellbeing-entries` ·
 `GET /api/progress/weekly` · `GET /api/dashboard` · `POST /api/coach/messages` · `GET /api/me/export` · `DELETE /api/me`
 
 Send `Accept-Language: pt-BR` for Portuguese explanations.
 
+## Smart food logging (Sprint 2)
+
+Search, describe or photograph a meal → review every item (food, portion, database nutrition, source, estimate
+badges) → edit, swap or delete → save once. The AI only names foods and amounts; it has no field for nutrition
+values. Every value comes from USDA FoodData Central or the user's own foods, and is labelled with its source.
+Photo portions are shown as estimates with a likely range and confidence. Photos are checked by their bytes
+(JPEG/PNG/WebP, max 5 MB), encrypted on disk under a random name, deleted as soon as the meal is saved, and
+otherwise purged after 24 hours. Saves carry a client-generated idempotency key, so retries and double taps
+store the meal once.
+
 ## Not done yet / before production
 
 - Clinical review of `NutritionRules` and `WeeklyReviewRules`.
 - Production key management (Data Protection keys and JWT key in a vault), refresh tokens, email verification, password reset.
 - Privacy policy text, DPA with the AI provider, data-retention schedule, and a DPIA (GDPR Art. 35 — health data).
-- Push reminders, offline support, app icons/branding, store builds (EAS).
+- Barcode scanning with the camera (the lookup endpoint is ready; the app takes a typed barcode for now).
+- Push reminders, offline support, app icons/branding, store builds.

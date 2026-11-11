@@ -25,7 +25,11 @@ public sealed class LumaDbContext(DbContextOptions<LumaDbContext> options, IData
     public DbSet<Allergy> Allergies => Set<Allergy>();
     public DbSet<NutritionCalculationHistory> CalculationHistory => Set<NutritionCalculationHistory>();
     public DbSet<NutritionTarget> Targets => Set<NutritionTarget>();
+    public DbSet<FoodSource> FoodSources => Set<FoodSource>();
     public DbSet<Food> Foods => Set<Food>();
+    public DbSet<FoodPortion> FoodPortions => Set<FoodPortion>();
+    public DbSet<MealPhoto> MealPhotos => Set<MealPhoto>();
+    public DbSet<MealSubmission> MealSubmissions => Set<MealSubmission>();
     public DbSet<FoodNutrient> FoodNutrients => Set<FoodNutrient>();
     public DbSet<Meal> Meals => Set<Meal>();
     public DbSet<MealItem> MealItems => Set<MealItem>();
@@ -40,6 +44,7 @@ public sealed class LumaDbContext(DbContextOptions<LumaDbContext> options, IData
     {
         var protector = dataProtection.CreateProtector(HealthDataPurpose);
         var encrypted = new ValueConverter<string, string>(v => protector.Protect(v), v => protector.Unprotect(v));
+        var encryptedNullable = new ValueConverter<string?, string?>(v => v == null ? null : protector.Protect(v), v => v == null ? null : protector.Unprotect(v));
         var encryptedFlags = new ValueConverter<List<SafetyFlag>, string>(
             v => protector.Protect(JsonSerializer.Serialize(v, (JsonSerializerOptions?)null)),
             v => JsonSerializer.Deserialize<List<SafetyFlag>>(protector.Unprotect(v), (JsonSerializerOptions?)null) ?? new List<SafetyFlag>());
@@ -106,20 +111,69 @@ public sealed class LumaDbContext(DbContextOptions<LumaDbContext> options, IData
             e.Property(x => x.SafetyStatus).HasConversion<string>();
         });
 
+        b.Entity<FoodSource>(e =>
+        {
+            e.ToTable("food_sources", "nutrition");
+            e.HasIndex(x => x.Code).IsUnique();
+            e.HasData(
+                new FoodSource
+                {
+                    Id = Data.FoodSources.UsdaId, Code = Data.FoodSources.UsdaCode, Name = Data.FoodSources.UsdaName, IsVerified = true,
+                    Url = "https://fdc.nal.usda.gov/", Attribution = "U.S. Department of Agriculture, Agricultural Research Service. FoodData Central.",
+                    CreatedAt = DateTimeOffset.UnixEpoch, UpdatedAt = DateTimeOffset.UnixEpoch,
+                },
+                new FoodSource
+                {
+                    Id = Data.FoodSources.UserId, Code = Data.FoodSources.UserCode, Name = Data.FoodSources.UserName, IsVerified = false,
+                    CreatedAt = DateTimeOffset.UnixEpoch, UpdatedAt = DateTimeOffset.UnixEpoch,
+                });
+        });
+
         b.Entity<Food>(e =>
         {
             e.ToTable("foods", "nutrition");
-            e.HasIndex(x => new { x.Source, x.SourceFoodId }).IsUnique();
+            e.HasIndex(x => new { x.FoodSourceId, x.SourceFoodId }).IsUnique();
             e.HasIndex(x => x.Name);
+            e.HasIndex(x => x.Brand);
+            e.HasIndex(x => x.Barcode);
             e.Property(x => x.Name).HasMaxLength(300);
-            e.Ignore(x => x.IsVerifiedSource);
+            e.Property(x => x.Brand).HasMaxLength(200);
+            e.Property(x => x.Barcode).HasMaxLength(32);
+            e.Property(x => x.BaseUnit).HasConversion<string>();
+            e.HasOne(x => x.Source).WithMany().HasForeignKey(x => x.FoodSourceId).OnDelete(DeleteBehavior.Restrict);
             e.HasMany(x => x.Nutrients).WithOne().HasForeignKey(x => x.FoodId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.Portions).WithOne().HasForeignKey(x => x.FoodId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<FoodNutrient>(e =>
         {
             e.ToTable("food_nutrients", "nutrition");
             e.HasIndex(x => new { x.FoodId, x.Nutrient }).IsUnique();
             e.Property(x => x.Nutrient).HasConversion<string>();
+        });
+        b.Entity<FoodPortion>(e =>
+        {
+            e.ToTable("food_portions", "nutrition");
+            e.Property(x => x.Description).HasMaxLength(200);
+        });
+
+        b.Entity<MealPhoto>(e =>
+        {
+            e.ToTable("meal_photos", "health");
+            e.HasIndex(x => x.ExpiresAt);
+            e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Meal>().WithMany().HasForeignKey(x => x.MealId).OnDelete(DeleteBehavior.SetNull);
+            e.Property(x => x.ContentType).HasMaxLength(32);
+            e.Property(x => x.StorageKey).HasMaxLength(64);
+            e.Property(x => x.AnalysisJson).HasConversion(encryptedNullable);
+        });
+
+        b.Entity<MealSubmission>(e =>
+        {
+            e.ToTable("meal_submissions", "health");
+            e.HasIndex(x => new { x.UserId, x.IdempotencyKey }).IsUnique();
+            e.Property(x => x.IdempotencyKey).HasMaxLength(64);
+            e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Meal>().WithMany().HasForeignKey(x => x.MealId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<Meal>(e =>
@@ -133,6 +187,10 @@ public sealed class LumaDbContext(DbContextOptions<LumaDbContext> options, IData
         b.Entity<MealItem>(e =>
         {
             e.ToTable("meal_items", "health");
+            e.Property(x => x.QuantityUnit).HasConversion<string>();
+            e.Property(x => x.BaseUnit).HasConversion<string>();
+            e.Property(x => x.EntryMethod).HasConversion<string>();
+            e.Property(x => x.CookingMethod).HasConversion<string>();
             e.HasOne<Food>().WithMany().HasForeignKey(x => x.FoodId).OnDelete(DeleteBehavior.SetNull);
         });
 

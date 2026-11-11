@@ -2,7 +2,9 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Luma.Infrastructure.Ai;
 using Luma.Infrastructure.Coach;
+using Luma.Nutrition.FoodLogging;
 using Luma.Infrastructure.Data;
 using Luma.Infrastructure.Foods;
 using Microsoft.AspNetCore.Hosting;
@@ -20,20 +22,76 @@ public sealed class MutableClock : TimeProvider
     public DateOnly Today => DateOnly.FromDateTime(Now.UtcDateTime);
 }
 
-/// <summary>Stands in for USDA FoodData Central. Values are the USDA SR Legacy entry for raw bananas (fdcId 173944).</summary>
+/// <summary>
+/// Stands in for USDA FoodData Central. Banana values and portions are the USDA SR Legacy entry (fdcId 173944).
+/// The other foods are fixed test fixtures.
+/// </summary>
 public sealed class FakeFoodProvider : IFoodDataProvider
 {
-    public string SourceName => FoodSources.Usda;
+    public string SourceCode => FoodSources.UsdaCode;
 
-    public Task<IReadOnlyList<ExternalFood>> SearchAsync(string query, int pageSize, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<ExternalFood>>(query.Contains("banana", StringComparison.OrdinalIgnoreCase)
-            ? [new ExternalFood(FoodSources.Usda, "173944", "SR Legacy", "Bananas, raw", null, null, null,
-                new Dictionary<NutrientKind, double>
-                {
-                    [NutrientKind.EnergyKcal] = 89, [NutrientKind.Protein] = 1.09, [NutrientKind.Carbohydrate] = 22.8,
-                    [NutrientKind.Fat] = 0.33, [NutrientKind.Fibre] = 2.6,
-                })]
+    private static Dictionary<NutrientKind, double> N(double kcal, double p, double c, double f, double fibre) => new()
+    {
+        [NutrientKind.EnergyKcal] = kcal, [NutrientKind.Protein] = p, [NutrientKind.Carbohydrate] = c, [NutrientKind.Fat] = f, [NutrientKind.Fibre] = fibre,
+    };
+
+    public static readonly ExternalFood[] All =
+    [
+        new(FoodSources.UsdaCode, "173944", "SR Legacy", "Bananas, raw", null, BaseUnit.Gram, null, null, null, N(89, 1.09, 22.8, 0.33, 2.6), []),
+        new(FoodSources.UsdaCode, "168878", "SR Legacy", "Rice, white, long-grain, regular, cooked", null, BaseUnit.Gram, null, null, null, N(130, 2.69, 28.17, 0.28, 0.4), []),
+        new(FoodSources.UsdaCode, "171477", "SR Legacy", "Chicken, broilers or fryers, breast, meat only, cooked, grilled", null, BaseUnit.Gram, null, null, null, N(165, 31.02, 0, 3.57, 0), []),
+        new(FoodSources.UsdaCode, "900001", "Survey (FNDDS)", "Salad, mixed greens", null, BaseUnit.Gram, null, null, null, N(20, 1.5, 3.6, 0.2, 2.0), []),
+        new(FoodSources.UsdaCode, "2098640", "Branded", "ORANGE JUICE", "PRAIRIE FARMS", BaseUnit.Millilitre, "072730292413", 240, "8 OZA",
+            N(46, 0.83, 10.83, 0, 0), [new ExternalPortion("1 serving (8 oza)", 240)]),
+    ];
+
+    public int SearchCalls { get; private set; }
+
+    public Task<IReadOnlyList<ExternalFood>> SearchAsync(string query, int pageSize, CancellationToken ct)
+    {
+        SearchCalls++;
+        var words = query.ToLowerInvariant().Split(' ', ',').Where(w => w.Length > 2).ToArray();
+        return Task.FromResult<IReadOnlyList<ExternalFood>>(All
+            .Where(f => words.Any(w => (f.Name + " " + f.Brand).ToLowerInvariant().Contains(w.TrimEnd('s')))).ToList());
+    }
+
+    public Task<IReadOnlyList<ExternalPortion>> GetPortionsAsync(string sourceFoodId, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<ExternalPortion>>(sourceFoodId == "173944"
+            ? [new ExternalPortion("1 medium (7\" to 7-7/8\" long)", 118), new ExternalPortion("1 cup, sliced", 150)]
             : []);
+
+    public Task<ExternalFood?> LookupBarcodeAsync(string barcode, CancellationToken ct) =>
+        Task.FromResult(All.FirstOrDefault(f => f.Barcode is { } b && b.TrimStart('0') == barcode.TrimStart('0')));
+}
+
+/// <summary>Stands in for the AI. Returns a fixed interpretation; never returns nutrition values (it can't).</summary>
+public sealed class FakeMealUnderstanding : IMealUnderstandingService
+{
+    public string? LastText { get; private set; }
+    public byte[]? LastImage { get; private set; }
+
+    public Task<AiResult<ParsedMeal>> ParseTextAsync(string text, string language, CancellationToken ct)
+    {
+        LastText = text;
+        var items = new List<ParsedMealItem>
+        {
+            new() { Name = "rice, white, cooked", Quantity = 100, Unit = "g", CookingMethod = "boiled", Confidence = "high" },
+            new() { Name = "chicken breast, grilled", Quantity = 120, Unit = "g", CookingMethod = "grilled", Confidence = "high" },
+            new() { Name = "salad, mixed greens", Quantity = 80, Unit = "g", CookingMethod = "raw", Confidence = "high" },
+        };
+        if (text.Contains("smoothie")) items.Add(new() { Name = "dragonfruit smoothie", Quantity = 1, Unit = "glass", Confidence = "medium" });
+        if (text.Contains("weird")) items.Add(new() { Name = "mystery", Quantity = -5, Unit = "g" });
+        return Task.FromResult(new AiResult<ParsedMeal>(AiOutcome.Ok, new ParsedMeal { MealType = "lunch", Items = items }));
+    }
+
+    public Task<AiResult<ParsedMeal>> AnalyzePhotoAsync(byte[] image, string mediaType, string language, CancellationToken ct)
+    {
+        LastImage = image;
+        return Task.FromResult(new AiResult<ParsedMeal>(AiOutcome.Ok, new ParsedMeal
+        {
+            Items = [new() { Name = "bananas", Quantity = 120, Unit = "g", QuantityMin = 90, QuantityMax = 160, CookingMethod = "raw", Confidence = "medium" }],
+        }));
+    }
 }
 
 public sealed class FakeCoach : ICoachModelClient
@@ -53,6 +111,9 @@ public sealed class LumaApiFactory : WebApplicationFactory<Program>
 {
     public MutableClock Clock { get; } = new();
     public FakeCoach Coach { get; } = new();
+    public FakeMealUnderstanding Ai { get; } = new();
+    public FakeFoodProvider Foods { get; } = new();
+    public string PhotoPath { get; } = Path.Combine(Path.GetTempPath(), "luma-test-photos-" + Guid.NewGuid().ToString("N"));
 
     public const string ConnectionString = "Host=localhost;Port=5432;Database=luma_test;Username=luma";
 
@@ -73,12 +134,17 @@ public sealed class LumaApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("DataProtection:KeysPath", Path.Combine(Path.GetTempPath(), "luma-test-keys"));
         builder.UseSetting("RateLimits:AuthPerMinute", "10000");
         builder.UseSetting("RateLimits:CoachPerMinute", "10000");
+        builder.UseSetting("RateLimits:AiPerMinute", "10000");
+        builder.UseSetting("Photos:Path", PhotoPath);
+        builder.UseSetting("Photos:RunRetentionWorker", "false");
         builder.ConfigureServices(s =>
         {
             s.RemoveAll<TimeProvider>();
             s.AddSingleton<TimeProvider>(Clock);
             s.RemoveAll<IFoodDataProvider>();
-            s.AddSingleton<IFoodDataProvider, FakeFoodProvider>();
+            s.AddSingleton<IFoodDataProvider>(Foods);
+            s.RemoveAll<IMealUnderstandingService>();
+            s.AddSingleton<IMealUnderstandingService>(Ai);
             s.RemoveAll<ICoachModelClient>();
             s.AddSingleton<ICoachModelClient>(Coach);
         });
