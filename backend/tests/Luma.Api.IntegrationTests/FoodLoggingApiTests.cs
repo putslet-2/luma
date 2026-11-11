@@ -118,6 +118,40 @@ public class FoodLoggingApiTests(LumaApiFactory api)
         Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/meals/parse-text", new { text = new string('a', 1001) }, Json)).StatusCode);
     }
 
+    [Fact] // regression: "2 slices" became 0; "banana, raw" missed the cached "Bananas, raw"
+    public async Task HouseholdUnits_KeepAmounts_AndPunctuatedNamesMatchCache()
+    {
+        var c = await User();
+        await c.GetFromJsonAsync<JsonElement>("/api/foods/search?q=banana", Json); // banana now cached
+        var draft = await Body(await c.PostAsJsonAsync("/api/meals/parse-text", new { text = "for breakfast 2 slices of bread and a banana" }, Json));
+        var items = draft.GetProperty("items").EnumerateArray().ToList();
+
+        var bread = items.Single(i => i.GetProperty("detectedName").GetString() == "bread, whole wheat");
+        Assert.Equal(2, bread.GetProperty("quantity").GetDouble());
+        Assert.Equal("Portion", bread.GetProperty("unit").GetString());
+
+        var banana = items.Single(i => i.GetProperty("detectedName").GetString() == "banana, raw");
+        Assert.Equal("Ready", banana.GetProperty("status").GetString());
+        Assert.Equal("Bananas, raw", banana.GetProperty("food").GetProperty("name").GetString());
+        Assert.Equal(105.02, banana.GetProperty("nutrition").GetProperty("calories").GetDouble()); // 1 medium = 118 g
+    }
+
+    [Fact]
+    public async Task FoodDatabaseBusy_IsExplained()
+    {
+        var c = await User();
+        api.Foods.Unavailable = true;
+        try
+        {
+            var draft = await Body(await c.PostAsJsonAsync("/api/meals/parse-text", new { text = "dragon fruit smoothie" }, Json));
+            Assert.Contains(draft.GetProperty("notices").EnumerateArray(), n => n.GetString()!.Contains("busy"));
+        }
+        finally
+        {
+            api.Foods.Unavailable = false;
+        }
+    }
+
     // ------------------------------------------------------------------ Duplicate prevention
 
     [Fact]

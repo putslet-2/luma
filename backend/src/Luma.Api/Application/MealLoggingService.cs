@@ -138,6 +138,7 @@ public sealed class MealLoggingService(
         var notices = new List<string> { Text(language, "values_from_database") };
         if (isPhoto) notices.Add(Text(language, "photo_estimate_uncertain"));
         if (items.Any(i => i.Status != DraftItemStatus.Ready)) notices.Add(Text(language, "some_items_need_input"));
+        if (foods.ExternalSourceUnavailable) notices.Add(Text(language, "food_database_busy"));
         notices.Add(Text(language, "review_before_saving"));
 
         return new MealDraftResponse(source, photoId,
@@ -153,9 +154,8 @@ public sealed class MealLoggingService(
         var query = v.Brand is { } b ? $"{b} {v.Name}" : v.Name;
         var found = await foods.SearchFoodsAsync(userId, query, ct, cacheOnlyIfGoodMatch: true);
         var ranked = found
-            .Select(f => (food: f, score: FoodMatcher.Score(query, f.Name, f.Brand)
-                + (v.Brand is null && f.Brand is null ? 0.15 : 0)     // prefer generic reference foods
-                + (f.Source?.IsVerified == true ? 0.05 : 0)))
+            .Select(f => (food: f, match: FoodMatcher.Score(query, f.Name, f.Brand),
+                score: FoodMatcher.Rank(query, f.Name, f.Brand, f.SourceDataType, v.Brand is not null) + (f.Source?.IsVerified == true ? 0.01 : 0)))
             .OrderByDescending(x => x.score).ThenBy(x => x.food.Name.Length).Take(5).ToList();
         var candidates = ranked.Select(x => FoodService.ToResponse(x.food)).ToList();
 
@@ -163,7 +163,7 @@ public sealed class MealLoggingService(
             new(v.Name, v.Quantity, v.Unit, v.PortionDescription, v.CookingMethod, v.Confidence, v.QuantityMin, v.QuantityMax, isEstimate,
                 food, portionId, baseAmount, n, candidates, status);
 
-        if (ranked.Count == 0 || ranked[0].score < 0.6) return Item(DraftItemStatus.ChooseFood);
+        if (ranked.Count == 0 || ranked[0].match < 0.6) return Item(DraftItemStatus.ChooseFood);
 
         var best = await foods.GetFoodAsync(userId, ranked[0].food.Id, ct); // loads standard portions
         var bestResponse = FoodService.ToResponse(best);
@@ -192,6 +192,9 @@ public sealed class MealLoggingService(
             "photo_estimate_uncertain" => pt
                 ? "As porções estimadas por foto são aproximadas e podem variar bastante. Confira e ajuste cada item."
                 : "Portions estimated from a photo are approximate and can be quite far off. Please check and adjust each item.",
+            "food_database_busy" => pt
+                ? "A base de alimentos USDA está ocupada no momento, então só foram usados alimentos já salvos. Tente buscar os itens restantes em alguns minutos."
+                : "The USDA food database is busy right now, so only foods already saved were used. Try searching for the remaining items in a few minutes.",
             "some_items_need_input" => pt
                 ? "Alguns itens precisam que você escolha o alimento ou a porção."
                 : "Some items need you to choose the food or the portion.",

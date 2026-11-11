@@ -130,6 +130,11 @@ User-selectable preference (default **Balanced**); no single distribution is ass
   photo ranges must satisfy 0 < min ≤ quantity ≤ max. Invalid items are dropped and reported, never repaired.
 - Each item is then looked up in the food database (separate step). A match needs a token-overlap score ≥ 0.6;
   otherwise the user must choose a food. Unmatched items have no nutrition values.
+- Ranking among matches (`FoodMatcher.Rank`): without a brand, USDA FNDDS (designed for foods as eaten) is preferred
+  over Foundation and SR Legacy, and FNDDS generic entries ("NS as to…", "NFS") over specific variants; fewer extra
+  descriptive words rank higher. Branded foods rank first only when the user named a brand. The user always sees up
+  to five candidates and can switch.
+- If USDA is unavailable or rate-limited, only cached foods are used and the draft says so.
 - Photo estimates are flagged `isEstimate` with confidence and range, and the app states that photo-based
   calorie estimates are approximate. `portionIsEstimate` stays on the saved item unless the user edits the amount.
 

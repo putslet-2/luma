@@ -148,9 +148,10 @@ public static partial class ParsedMealValidator
             var unitText = Clean(raw.Unit);
             double quantity = raw.Quantity, factor = 1;
             QuantityUnit unit;
+            // Separate out-variables: a failed TryGetValue writes 0, which must never become the multiplier.
             if (UnitSynonyms.TryGetValue(unitText, out var u)) unit = u;
-            else if (ConvertibleToGrams.TryGetValue(unitText, out factor)) unit = QuantityUnit.Gram;
-            else if (ConvertibleToMillilitres.TryGetValue(unitText, out factor)) unit = QuantityUnit.Millilitre;
+            else if (ConvertibleToGrams.TryGetValue(unitText, out var toGrams)) (unit, factor) = (QuantityUnit.Gram, toGrams);
+            else if (ConvertibleToMillilitres.TryGetValue(unitText, out var toMl)) (unit, factor) = (QuantityUnit.Millilitre, toMl);
             else
             {
                 // Household measures (cup, slice, spoon...) are portions; the database supplies their weight.
@@ -238,6 +239,32 @@ public static class FoodMatcher
 {
     private static readonly HashSet<string> StopWords = new(StringComparer.OrdinalIgnoreCase) { "of", "with", "and", "the", "a", "de", "com", "e" };
 
+    /// <summary>Words USDA FNDDS uses to mark generic entries ("NS as to fat", "NFS"); not counted as extra detail.</summary>
+    private static readonly HashSet<string> GenericMarkers = new(StringComparer.OrdinalIgnoreCase)
+        { "n", "ns", "nfs", "as", "to", "not", "further", "specified", "no", "added", "fat" };
+
+    /// <summary>
+    /// Ranks a database food for an AI-identified item. Token match first; then, when no brand was named,
+    /// a preference for USDA FNDDS (built for recording foods as eaten), with its generic "NS"/"NFS"
+    /// entries preferred over specific variants; then fewer extra descriptive words. Branded foods rank
+    /// first only when the user named a brand.
+    /// </summary>
+    public static double Rank(string query, string foodName, string? brand, string? dataType, bool brandRequested)
+    {
+        var score = Score(query, foodName, brand);
+        if (score == 0) return 0;
+        var queryTokens = Tokens(query);
+        var extra = Tokens(foodName).Count(t => !GenericMarkers.Contains(t) && !queryTokens.Contains(t));
+        var generic = foodName.Contains(" NS as to ", StringComparison.OrdinalIgnoreCase) || foodName.EndsWith(" NFS", StringComparison.OrdinalIgnoreCase)
+            || foodName.Contains(", NFS", StringComparison.OrdinalIgnoreCase);
+        var typeBonus = brandRequested
+            ? (brand is not null ? 0.1 : 0)
+            : dataType switch { "Survey (FNDDS)" => 0.1, "Foundation" => 0.08, "SR Legacy" => 0.06, _ => brand is null ? 0.03 : 0 };
+        return score + typeBonus + (generic && !brandRequested ? 0.05 : 0) - (0.01 * extra);
+    }
+
+    public static IReadOnlyList<string> SearchTerms(string query) => Tokens(query);
+
     public static double Score(string query, string foodName, string? brand = null)
     {
         var q = Tokens(query);
@@ -248,7 +275,7 @@ public static class FoodMatcher
     }
 
     private static List<string> Tokens(string s) =>
-        s.ToLowerInvariant().Split([' ', ',', '(', ')', '-', '/'], StringSplitOptions.RemoveEmptyEntries)
+        s.ToLowerInvariant().Split([' ', ',', '(', ')', '-', '/', '.', ';', ':', '\'', '"'], StringSplitOptions.RemoveEmptyEntries)
             .Select(t => t.Length > 3 && t.EndsWith('s') ? t[..^1] : t)
             .Where(t => !StopWords.Contains(t)).Distinct().ToList();
 }

@@ -40,12 +40,17 @@ public class ParsedMealValidatorTests
         Assert.Equal(expected, i.Quantity, 1);
     }
 
-    [Fact]
-    public void HouseholdMeasure_BecomesPortion_WithDescription()
+    [Theory] // regression: a failed unit lookup used to zero the amount
+    [InlineData("slice", 2)]
+    [InlineData("cups", 1.5)]
+    [InlineData("fatias", 2)]
+    [InlineData("", 1)]
+    public void HouseholdMeasure_BecomesPortion_KeepingTheAmount(string unit, double qty)
     {
-        var i = Assert.Single(V(Item(qty: 2, unit: "slice")).Items);
+        var i = Assert.Single(V(Item(qty: qty, unit: unit)).Items);
         Assert.Equal(QuantityUnit.Portion, i.Unit);
-        Assert.Equal("slice", i.PortionDescription);
+        Assert.Equal(qty, i.Quantity);
+        Assert.Equal(unit.Length > 0 ? unit : null, i.PortionDescription);
     }
 
     [Theory]
@@ -178,6 +183,42 @@ public class FoodMatcherTests
     [InlineData("rice, white, cooked", "Bananas, raw", 0.0)]
     public void Score(string query, string name, double expected) =>
         Assert.Equal(expected, FoodMatcher.Score(query, name), 2);
+
+    [Fact] // live finding: "cooked rice" used to pick glutinous (sticky) rice
+    public void Rank_PrefersGenericEntries_OverSpecificVariants()
+    {
+        var candidates = new (string Name, string Type)[]
+        {
+            ("Rice, white, glutinous, unenriched, cooked", "SR Legacy"),
+            ("Rice, white, long-grain, regular, enriched, cooked", "SR Legacy"),
+            ("Rice, white, cooked, glutinous", "Survey (FNDDS)"),
+            ("Rice, white, cooked, made with butter", "Survey (FNDDS)"),
+            ("Rice, white, cooked, NS as to fat", "Survey (FNDDS)"),
+            ("Rice, white and wild, cooked, no added fat", "Survey (FNDDS)"),
+        };
+        var best = candidates.OrderByDescending(c => FoodMatcher.Rank("rice, white, cooked", c.Name, null, c.Type, false)).First();
+        Assert.Equal("Rice, white, cooked, NS as to fat", best.Name);
+    }
+
+    [Fact]
+    public void Rank_BrandedIsLastWithoutBrand()
+    {
+        var branded = FoodMatcher.Rank("rice, white, cooked", "WHITE RICE COOKED", "ACME", "Branded", false);
+        var survey = FoodMatcher.Rank("rice, white, cooked", "Rice, white, cooked, NS as to fat", null, "Survey (FNDDS)", false);
+        Assert.True(survey > branded);
+    }
+
+    [Fact]
+    public void Rank_PrefersBrand_WhenTheUserNamedOne()
+    {
+        var branded = FoodMatcher.Rank("prairie farms orange juice", "ORANGE JUICE", "PRAIRIE FARMS", "Branded", true);
+        var generic = FoodMatcher.Rank("prairie farms orange juice", "Orange juice, raw", null, "SR Legacy", true);
+        Assert.True(branded > generic);
+    }
+
+    [Fact]
+    public void SearchTerms_DropPunctuation() =>
+        Assert.Equal(["banana", "raw"], FoodMatcher.SearchTerms("banana, raw."));
 
     [Fact]
     public void Brand_CountsTowardsMatch() =>

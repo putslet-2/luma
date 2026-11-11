@@ -47,16 +47,21 @@ public sealed class FakeFoodProvider : IFoodDataProvider
 
     public int SearchCalls { get; private set; }
 
+    /// <summary>Simulates USDA rate limiting (HTTP 429).</summary>
+    public bool Unavailable { get; set; }
+
     public Task<IReadOnlyList<ExternalFood>> SearchAsync(string query, int pageSize, CancellationToken ct)
     {
         SearchCalls++;
+        if (Unavailable) throw new HttpRequestException("Response status code does not indicate success: 429 (Too Many Requests).");
         var words = query.ToLowerInvariant().Split(' ', ',').Where(w => w.Length > 2).ToArray();
         return Task.FromResult<IReadOnlyList<ExternalFood>>(All
             .Where(f => words.Any(w => (f.Name + " " + f.Brand).ToLowerInvariant().Contains(w.TrimEnd('s')))).ToList());
     }
 
-    public Task<IReadOnlyList<ExternalPortion>> GetPortionsAsync(string sourceFoodId, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<ExternalPortion>>(sourceFoodId == "173944"
+    public Task<IReadOnlyList<ExternalPortion>> GetPortionsAsync(string sourceFoodId, CancellationToken ct) => Unavailable
+        ? throw new HttpRequestException("429")
+        : Task.FromResult<IReadOnlyList<ExternalPortion>>(sourceFoodId == "173944"
             ? [new ExternalPortion("1 medium (7\" to 7-7/8\" long)", 118), new ExternalPortion("1 cup, sliced", 150)]
             : []);
 
@@ -73,6 +78,19 @@ public sealed class FakeMealUnderstanding : IMealUnderstandingService
     public Task<AiResult<ParsedMeal>> ParseTextAsync(string text, string language, CancellationToken ct)
     {
         LastText = text;
+        if (text.Contains("breakfast"))
+        {
+            return Task.FromResult(new AiResult<ParsedMeal>(AiOutcome.Ok, new ParsedMeal
+            {
+                MealType = "Breakfast",
+                Items =
+                [
+                    new() { Name = "bread, whole wheat", Quantity = 2, Unit = "slice", Confidence = "high" },
+                    new() { Name = "banana, raw", Quantity = 1, Unit = "portion", PortionDescription = "medium", Confidence = "high" },
+                ],
+            }));
+        }
+
         var items = new List<ParsedMealItem>
         {
             new() { Name = "rice, white, cooked", Quantity = 100, Unit = "g", CookingMethod = "boiled", Confidence = "high" },

@@ -110,6 +110,9 @@ public sealed record DailySummary(DateOnly Date, NutritionTotals Totals, int Mea
 /// <summary>Food database access: search, details with portions, barcode, user foods. Never uses AI.</summary>
 public sealed class FoodService(LumaDbContext db, IFoodDataProvider provider, TimeProvider clock, ILogger<FoodService> log)
 {
+    /// <summary>True when the external database couldn't be reached during this request (e.g. rate limited).</summary>
+    public bool ExternalSourceUnavailable { get; private set; }
+
     private IQueryable<Food> Foods => db.Foods.Include(f => f.Source).Include(f => f.Nutrients).Include(f => f.Portions);
 
     /// <summary>Searches name and brand. Queries the external database unless <paramref name="cacheOnlyIfGoodMatch"/>
@@ -130,6 +133,7 @@ public sealed class FoodService(LumaDbContext db, IFoodDataProvider provider, Ti
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {
+                ExternalSourceUnavailable = true;
                 log.LogWarning(ex, "Food database unavailable; returning cached results.");
             }
         }
@@ -143,7 +147,8 @@ public sealed class FoodService(LumaDbContext db, IFoodDataProvider provider, Ti
 
     private async Task<List<Food>> SearchCacheAsync(Guid userId, string query, CancellationToken ct)
     {
-        var words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => "%" + w.Replace("%", "").Replace("_", "") + "%").Take(5).ToList();
+        // Same tokenisation as the matcher: punctuation such as "banana," must not end up in the pattern.
+        var words = FoodMatcher.SearchTerms(query).Select(w => "%" + w.Replace("%", "").Replace("_", "") + "%").Take(5).ToList();
         var q = Foods.AsNoTracking().Where(f => f.CreatedByUserId == null || f.CreatedByUserId == userId);
         foreach (var w in words)
         {
@@ -173,6 +178,7 @@ public sealed class FoodService(LumaDbContext db, IFoodDataProvider provider, Ti
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {
+                ExternalSourceUnavailable = true;
                 log.LogWarning(ex, "Could not load portions for food {FoodId}.", food.Id);
             }
         }
