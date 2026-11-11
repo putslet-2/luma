@@ -1,0 +1,16 @@
+# macOS
+.DS_Store
+
+# .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+TestResults/
+
+# Never commit secrets (dev secrets live in `dotnet user-secrets`, outside the repo)
+*.env
+.env*
+!.env.example
+appsettings.*.local.json

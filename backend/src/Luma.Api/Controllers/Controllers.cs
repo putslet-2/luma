@@ -1,0 +1,182 @@
+using Luma.Api.Application;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+
+namespace Luma.Api.Controllers;
+
+// Controllers only translate HTTP <-> application services. No calculation logic lives here.
+
+[ApiController, Route("api/auth"), EnableRateLimiting("auth")]
+public sealed class AuthController(AuthService auth) : ControllerBase
+{
+    [HttpPost("register")]
+    public Task<AuthResponse> Register(RegisterRequest r, CancellationToken ct) => auth.RegisterAsync(r, ct);
+
+    [HttpPost("login")]
+    public Task<AuthResponse> Login(LoginRequest r, CancellationToken ct) => auth.LoginAsync(r, ct);
+}
+
+[ApiController, Route("api/consents"), Authorize]
+public sealed class ConsentsController(ConsentAppService consents) : ControllerBase
+{
+    [HttpGet]
+    public Task<IReadOnlyList<ConsentState>> Get(CancellationToken ct) => consents.GetAsync(User.UserId(), ct);
+
+    [HttpPost]
+    public async Task<IActionResult> Record(ConsentRequest r, CancellationToken ct)
+    {
+        await consents.RecordAsync(User.UserId(), r, ct);
+        return NoContent();
+    }
+}
+
+[ApiController, Route("api/profile"), Authorize(Policy = ConsentPolicies.HealthData)]
+public sealed class ProfileController(ProfileService profiles) : ControllerBase
+{
+    [HttpGet]
+    public async Task<ActionResult<ProfileResponse>> Get(CancellationToken ct) =>
+        await profiles.GetAsync(User.UserId(), ct) is { } p ? p : NotFound();
+
+    [HttpPut]
+    public Task<ProfileUpdateResponse> Put(ProfileRequest r, CancellationToken ct) => profiles.UpdateAsync(User.UserId(), r, Request.Language(), ct);
+}
+
+[ApiController, Route("api/nutrition"), Authorize(Policy = ConsentPolicies.HealthData)]
+public sealed class NutritionController(NutritionTargetService targets, WeeklyReviewService reviews) : ControllerBase
+{
+    [HttpGet("targets/current")]
+    public async Task<ActionResult<TargetResponse>> Current(CancellationToken ct) =>
+        await targets.GetCurrentAsync(User.UserId(), Request.Language(), ct) is { } t ? t : NotFound();
+
+    /// <summary>Recalculates from the stored profile. The client cannot supply target values.</summary>
+    [HttpPost("calculate")]
+    public async Task<TargetResponse> Calculate(CancellationToken ct)
+    {
+        var (target, result) = await targets.RecalculateAsync(User.UserId(), Infrastructure.Data.CalculationTrigger.ManualRecalculation, null, ct);
+        return NutritionTargetService.ToResponse(target, result, Request.Language());
+    }
+
+    [HttpGet("history")]
+    public Task<IReadOnlyList<CalculationHistoryItem>> History(CancellationToken ct) => targets.HistoryAsync(User.UserId(), ct);
+
+    [HttpGet("weekly-review")]
+    public Task<WeeklyReviewResponse> WeeklyReview(CancellationToken ct) => reviews.GetOrCreateAsync(User.UserId(), Request.Language(), ct);
+
+    [HttpPost("weekly-review/{id:guid}/accept")]
+    public Task<TargetResponse> Accept(Guid id, CancellationToken ct) => reviews.AcceptAsync(User.UserId(), id, Request.Language(), ct);
+
+    [HttpPost("weekly-review/{id:guid}/reject")]
+    public async Task<IActionResult> Reject(Guid id, CancellationToken ct)
+    {
+        await reviews.RejectAsync(User.UserId(), id, ct);
+        return NoContent();
+    }
+}
+
+[ApiController, Route("api/foods"), Authorize(Policy = ConsentPolicies.HealthData)]
+public sealed class FoodsController(FoodService foods) : ControllerBase
+{
+    [HttpGet("search")]
+    public Task<IReadOnlyList<FoodResponse>> Search([FromQuery] string q, CancellationToken ct) => foods.SearchAsync(User.UserId(), q ?? "", ct);
+
+    /// <summary>A user-entered food. Always labelled as user-entered, never as verified database data.</summary>
+    [HttpPost]
+    public Task<FoodResponse> Create(CreateFoodRequest r, CancellationToken ct) => foods.CreateUserFoodAsync(User.UserId(), r, ct);
+}
+
+[ApiController, Route("api/meals"), Authorize(Policy = ConsentPolicies.HealthData)]
+public sealed class MealsController(MealService meals, TimeProvider clock) : ControllerBase
+{
+    [HttpPost]
+    public Task<MealResponse> Create(CreateMealRequest r, CancellationToken ct) => meals.AddAsync(User.UserId(), r, ct);
+
+    [HttpGet("daily")]
+    public Task<DailyMealsResponse> Daily([FromQuery] DateOnly? date, CancellationToken ct) =>
+        meals.DailyAsync(User.UserId(), date ?? DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime), ct);
+
+    [HttpGet("history")]
+    public Task<IReadOnlyList<DailySummary>> History([FromQuery] DateOnly from, [FromQuery] DateOnly to, CancellationToken ct) =>
+        meals.HistoryAsync(User.UserId(), from, to, ct);
+
+    [HttpPatch("items/{id:guid}")]
+    public Task<MealItemResponse> UpdateItem(Guid id, UpdateMealItemRequest r, CancellationToken ct) => meals.UpdateItemAsync(User.UserId(), id, r, ct);
+
+    [HttpDelete("items/{id:guid}")]
+    public async Task<IActionResult> DeleteItem(Guid id, CancellationToken ct)
+    {
+        await meals.DeleteItemAsync(User.UserId(), id, ct);
+        return NoContent();
+    }
+
+    [HttpPut("days/{date}/complete")]
+    public async Task<IActionResult> SetComplete(DateOnly date, [FromQuery] bool complete = true, CancellationToken ct = default)
+    {
+        await meals.SetDayCompleteAsync(User.UserId(), date, complete, ct);
+        return NoContent();
+    }
+}
+
+[ApiController, Route("api"), Authorize(Policy = ConsentPolicies.HealthData)]
+public sealed class TrackingController(TrackingService tracking, WeeklyReviewService reviews, DashboardService dashboard, TimeProvider clock) : ControllerBase
+{
+    private DateOnly Today => DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+
+    [HttpPost("weight-entries")]
+    public Task<WeightEntryResponse> AddWeight(WeightEntryRequest r, CancellationToken ct) => tracking.AddWeightAsync(User.UserId(), r, ct);
+
+    [HttpGet("weight-entries")]
+    public Task<IReadOnlyList<WeightEntryResponse>> Weights([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken ct) =>
+        tracking.WeightsAsync(User.UserId(), from ?? Today.AddDays(-90), to ?? Today, ct);
+
+    [HttpDelete("weight-entries/{id:guid}")]
+    public async Task<IActionResult> DeleteWeight(Guid id, CancellationToken ct)
+    {
+        await tracking.DeleteWeightAsync(User.UserId(), id, ct);
+        return NoContent();
+    }
+
+    [HttpPost("activity-entries")]
+    public async Task<IActionResult> AddActivity(ActivityEntryRequest r, CancellationToken ct)
+    {
+        await tracking.AddActivityAsync(User.UserId(), r, ct);
+        return NoContent();
+    }
+
+    [HttpPost("wellbeing-entries")]
+    public async Task<IActionResult> AddWellbeing(WellbeingEntryRequest r, CancellationToken ct)
+    {
+        await tracking.AddWellbeingAsync(User.UserId(), r, ct);
+        return NoContent();
+    }
+
+    /// <summary>Weekly progress computed from stored data; nothing is saved or changed.</summary>
+    [HttpGet("progress/weekly")]
+    public async Task<WeeklyReviewResponse> WeeklyProgress(CancellationToken ct) =>
+        WeeklyReviewService.ToResponse(null, await reviews.ComputeAsync(User.UserId(), ct), Request.Language()) with { RequiresUserConfirmation = false, Proposal = null };
+
+    [HttpGet("dashboard")]
+    public Task<DashboardResponse> Dashboard([FromQuery] DateOnly? date, CancellationToken ct) =>
+        dashboard.GetAsync(User.UserId(), date ?? Today, Request.Language(), ct);
+}
+
+[ApiController, Route("api/coach"), Authorize(Policy = ConsentPolicies.HealthData), EnableRateLimiting("coach")]
+public sealed class CoachController(CoachService coach) : ControllerBase
+{
+    [HttpPost("messages")]
+    public Task<CoachResponse> Message(CoachRequest r, CancellationToken ct) => coach.ReplyAsync(User.UserId(), r, Request.Language(), ct);
+}
+
+[ApiController, Route("api/me"), Authorize]
+public sealed class PrivacyController(PrivacyService privacy) : ControllerBase
+{
+    [HttpGet("export")]
+    public Task<object> Export(CancellationToken ct) => privacy.ExportAsync(User.UserId(), ct);
+
+    [HttpDelete]
+    public async Task<IActionResult> Delete(CancellationToken ct)
+    {
+        await privacy.DeleteAsync(User.UserId(), ct);
+        return NoContent();
+    }
+}

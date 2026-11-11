@@ -1,0 +1,204 @@
+using System.Text.Json;
+using Luma.Nutrition;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+
+namespace Luma.Infrastructure.Data;
+
+/// <summary>
+/// Account data lives in schema "account"; health data lives in schema "health", so the two can be
+/// given different database roles and backup/retention policies. The most sensitive columns
+/// (safety flags, calculation inputs/results, review results) are encrypted with ASP.NET Core Data
+/// Protection before they reach PostgreSQL.
+/// </summary>
+public sealed class LumaDbContext(DbContextOptions<LumaDbContext> options, IDataProtectionProvider dataProtection, TimeProvider clock)
+    : DbContext(options)
+{
+    public const string HealthDataPurpose = "Luma.HealthData.v1";
+
+    public DbSet<UserAccount> Accounts => Set<UserAccount>();
+    public DbSet<ConsentRecord> Consents => Set<ConsentRecord>();
+    public DbSet<UserProfile> Profiles => Set<UserProfile>();
+    public DbSet<DietaryPreference> DietaryPreferences => Set<DietaryPreference>();
+    public DbSet<Allergy> Allergies => Set<Allergy>();
+    public DbSet<NutritionCalculationHistory> CalculationHistory => Set<NutritionCalculationHistory>();
+    public DbSet<NutritionTarget> Targets => Set<NutritionTarget>();
+    public DbSet<Food> Foods => Set<Food>();
+    public DbSet<FoodNutrient> FoodNutrients => Set<FoodNutrient>();
+    public DbSet<Meal> Meals => Set<Meal>();
+    public DbSet<MealItem> MealItems => Set<MealItem>();
+    public DbSet<DiaryDayStatus> DiaryDays => Set<DiaryDayStatus>();
+    public DbSet<WeightEntry> WeightEntries => Set<WeightEntry>();
+    public DbSet<ActivityEntry> ActivityEntries => Set<ActivityEntry>();
+    public DbSet<WellbeingEntry> WellbeingEntries => Set<WellbeingEntry>();
+    public DbSet<WeeklyProgressReview> WeeklyReviews => Set<WeeklyProgressReview>();
+    public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+
+    protected override void OnModelCreating(ModelBuilder b)
+    {
+        var protector = dataProtection.CreateProtector(HealthDataPurpose);
+        var encrypted = new ValueConverter<string, string>(v => protector.Protect(v), v => protector.Unprotect(v));
+        var encryptedFlags = new ValueConverter<List<SafetyFlag>, string>(
+            v => protector.Protect(JsonSerializer.Serialize(v, (JsonSerializerOptions?)null)),
+            v => JsonSerializer.Deserialize<List<SafetyFlag>>(protector.Unprotect(v), (JsonSerializerOptions?)null) ?? new List<SafetyFlag>());
+        var flagsComparer = new ValueComparer<List<SafetyFlag>>(
+            (a, c) => a!.SequenceEqual(c!), v => v.Aggregate(0, (h, f) => HashCode.Combine(h, f)), v => v.ToList());
+
+        b.Entity<UserAccount>(e =>
+        {
+            e.ToTable("accounts", "account");
+            e.HasIndex(x => x.Email).IsUnique();
+            e.Property(x => x.Email).HasMaxLength(320);
+            e.Property(x => x.PreferredLanguage).HasMaxLength(10);
+            e.Property(x => x.MeasurementSystem).HasConversion<string>();
+        });
+
+        b.Entity<ConsentRecord>(e =>
+        {
+            e.ToTable("consents", "account");
+            e.HasIndex(x => new { x.UserId, x.Type, x.CreatedAt });
+            e.Property(x => x.Type).HasConversion<string>();
+            e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<AuditEvent>(e =>
+        {
+            e.ToTable("audit_events", "account");
+            e.HasIndex(x => new { x.UserId, x.At });
+        });
+
+        b.Entity<UserProfile>(e =>
+        {
+            e.ToTable("profiles", "health");
+            e.HasIndex(x => x.UserId).IsUnique();
+            e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.PhysiologicalProfile).HasConversion<string>();
+            e.Property(x => x.ActivityLevel).HasConversion<string>();
+            e.Property(x => x.PrimaryGoal).HasConversion<string>();
+            e.Property(x => x.MacroPreference).HasConversion<string>();
+            e.Property(x => x.DietaryPattern).HasConversion<string>();
+            e.Property(x => x.SafetyFlags).HasConversion(encryptedFlags, flagsComparer).HasColumnName("safety_flags_encrypted");
+            e.HasMany(x => x.DietaryPreferences).WithOne().HasForeignKey(x => x.UserProfileId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.Allergies).WithOne().HasForeignKey(x => x.UserProfileId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<DietaryPreference>(e => { e.ToTable("dietary_preferences", "health"); e.Property(x => x.Code).HasMaxLength(64); });
+        b.Entity<Allergy>(e => { e.ToTable("allergies", "health"); e.Property(x => x.Allergen).HasMaxLength(64); });
+
+        b.Entity<NutritionCalculationHistory>(e =>
+        {
+            e.ToTable("nutrition_calculation_history", "health");
+            e.HasIndex(x => new { x.UserId, x.CalculatedAt });
+            e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Trigger).HasConversion<string>();
+            e.Property(x => x.SafetyStatus).HasConversion<string>();
+            e.Property(x => x.InputsJson).HasConversion(encrypted);
+            e.Property(x => x.ResultJson).HasConversion(encrypted);
+        });
+
+        b.Entity<NutritionTarget>(e =>
+        {
+            e.ToTable("nutrition_targets", "health");
+            e.HasIndex(x => x.UserId).IsUnique().HasFilter("\"IsCurrent\"");
+            e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<NutritionCalculationHistory>().WithMany().HasForeignKey(x => x.CalculationId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.SafetyStatus).HasConversion<string>();
+        });
+
+        b.Entity<Food>(e =>
+        {
+            e.ToTable("foods", "nutrition");
+            e.HasIndex(x => new { x.Source, x.SourceFoodId }).IsUnique();
+            e.HasIndex(x => x.Name);
+            e.Property(x => x.Name).HasMaxLength(300);
+            e.Ignore(x => x.IsVerifiedSource);
+            e.HasMany(x => x.Nutrients).WithOne().HasForeignKey(x => x.FoodId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<FoodNutrient>(e =>
+        {
+            e.ToTable("food_nutrients", "nutrition");
+            e.HasIndex(x => new { x.FoodId, x.Nutrient }).IsUnique();
+            e.Property(x => x.Nutrient).HasConversion<string>();
+        });
+
+        b.Entity<Meal>(e =>
+        {
+            e.ToTable("meals", "health");
+            e.HasIndex(x => new { x.UserId, x.Date, x.Type }).IsUnique();
+            e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Type).HasConversion<string>();
+            e.HasMany(x => x.Items).WithOne().HasForeignKey(x => x.MealId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<MealItem>(e =>
+        {
+            e.ToTable("meal_items", "health");
+            e.HasOne<Food>().WithMany().HasForeignKey(x => x.FoodId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        b.Entity<DiaryDayStatus>(e =>
+        {
+            e.ToTable("diary_days", "health");
+            e.HasIndex(x => new { x.UserId, x.Date }).IsUnique();
+            e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<WeightEntry>(e =>
+        {
+            e.ToTable("weight_entries", "health");
+            e.HasIndex(x => new { x.UserId, x.Date });
+            e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<ActivityEntry>(e =>
+        {
+            e.ToTable("activity_entries", "health");
+            e.HasIndex(x => new { x.UserId, x.Date });
+            e.Property(x => x.ActivityType).HasMaxLength(64);
+            e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<WellbeingEntry>(e =>
+        {
+            e.ToTable("wellbeing_entries", "health");
+            e.HasIndex(x => new { x.UserId, x.Date });
+            e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<WeeklyProgressReview>(e =>
+        {
+            e.ToTable("weekly_progress_reviews", "health");
+            e.HasIndex(x => new { x.UserId, x.PeriodEnd });
+            e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Status).HasConversion<string>();
+            e.Property(x => x.Decision).HasConversion<string>();
+            e.Property(x => x.ResultJson).HasConversion(encrypted);
+        });
+
+        // Ids are generated in code (UUIDv7). Telling EF they are never store-generated makes new
+        // children added through navigations (e.g. items on an existing meal) INSERTs, not UPDATEs.
+        foreach (var type in b.Model.GetEntityTypes().Where(t => typeof(Entity).IsAssignableFrom(t.ClrType)))
+        {
+            b.Entity(type.ClrType).Property(nameof(Entity.Id)).ValueGeneratedNever();
+        }
+    }
+
+    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        var now = clock.GetUtcNow();
+        foreach (var entry in ChangeTracker.Entries<IAuditable>())
+        {
+            if (entry.State == EntityState.Added)
+            {
+                entry.Entity.CreatedAt = now;
+                entry.Entity.UpdatedAt = now;
+            }
+            else if (entry.State == EntityState.Modified)
+            {
+                entry.Entity.UpdatedAt = now;
+            }
+        }
+
+        return base.SaveChangesAsync(cancellationToken);
+    }
+}

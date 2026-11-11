@@ -1,0 +1,211 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace Luma.Nutrition;
+
+/// <summary>A language-neutral explanation step. Clients and the AI Coach render it via <see cref="ExplanationText"/>.</summary>
+public sealed record ExplanationItem
+{
+    public ExplanationItem(string code, params (string Key, object Value)[] parameters)
+    {
+        Code = code;
+        Parameters = parameters.ToDictionary(p => p.Key, p => Convert.ToString(p.Value, CultureInfo.InvariantCulture) ?? "");
+    }
+
+    /// <summary>Used when reading stored results back from JSON.</summary>
+    [System.Text.Json.Serialization.JsonConstructor]
+    public ExplanationItem(string code, IReadOnlyDictionary<string, string> parameters)
+    {
+        Code = code;
+        Parameters = parameters;
+    }
+
+    public string Code { get; init; }
+    public IReadOnlyDictionary<string, string> Parameters { get; init; }
+}
+
+/// <summary>English and Portuguese (Brazil) text for explanation codes. Supportive, non-judgemental wording.</summary>
+public static partial class ExplanationText
+{
+    public static readonly string[] SupportedLanguages = ["en", "pt-BR"];
+
+    private static readonly Dictionary<string, (string En, string Pt)> Templates = new()
+    {
+        ["input_invalid"] = (
+            "Some of the details entered don't look right, so no target was calculated. Please check the highlighted fields.",
+            "Alguns dados informados não parecem corretos, por isso nenhuma meta foi calculada. Confira os campos destacados."),
+        ["safety_questionnaire_required"] = (
+            "Please complete the short health and safety questions first. They help us make sure automated suggestions are appropriate for you.",
+            "Responda primeiro às perguntas rápidas de saúde e segurança. Elas ajudam a garantir que as sugestões automáticas sejam adequadas para você."),
+        ["referral_under_minimum_age"] = (
+            "Luma doesn't create automated calorie targets for people under {minimumAge}. Growing bodies have different needs — a doctor or registered dietitian can give personal advice.",
+            "A Luma não cria metas calóricas automáticas para menores de {minimumAge} anos. O corpo em crescimento tem necessidades diferentes — um médico ou nutricionista pode orientar você."),
+        ["referral_flag_pregnant"] = (
+            "During pregnancy, energy and nutrient needs change and are best set with your healthcare team, so no automated calorie target is shown.",
+            "Na gestação, as necessidades de energia e nutrientes mudam e devem ser definidas com sua equipe de saúde, por isso nenhuma meta calórica automática é exibida."),
+        ["referral_flag_breastfeeding"] = (
+            "While breastfeeding, energy needs are higher and individual, so no automated calorie target is shown.",
+            "Durante a amamentação, as necessidades de energia são maiores e individuais, por isso nenhuma meta calórica automática é exibida."),
+        ["referral_flag_eating_disorder_history"] = (
+            "Because you mentioned a history of an eating disorder, Luma won't set calorie targets. You deserve support from a professional who knows your history.",
+            "Como você mencionou histórico de transtorno alimentar, a Luma não define metas calóricas. Você merece o apoio de um profissional que conheça sua história."),
+        ["referral_flag_diabetes_on_glucose_lowering_medication"] = (
+            "Changing how much you eat can affect diabetes medication, so calorie targets should be set with your care team.",
+            "Mudar a quantidade que você come pode afetar a medicação para diabetes, por isso as metas devem ser definidas com sua equipe de saúde."),
+        ["referral_flag_chronic_kidney_disease"] = (
+            "Kidney conditions often need specific protein and nutrient limits, so targets should be set with your care team.",
+            "Condições renais costumam exigir limites específicos de proteína e nutrientes, por isso as metas devem ser definidas com sua equipe de saúde."),
+        ["referral_flag_recent_bariatric_surgery"] = (
+            "After bariatric surgery, nutrition follows a specific clinical plan, so Luma won't set calorie targets.",
+            "Após a cirurgia bariátrica, a alimentação segue um plano clínico específico, por isso a Luma não define metas calóricas."),
+        ["referral_flag_other_condition_requiring_individual_care"] = (
+            "You mentioned a condition that needs individual nutrition care, so no automated calorie target is shown.",
+            "Você mencionou uma condição que exige cuidado nutricional individual, por isso nenhuma meta calórica automática é exibida."),
+        ["referral_general_guidance"] = (
+            "You can still use Luma to log meals, notice patterns and build habits. A doctor or registered dietitian can help you set targets that fit you.",
+            "Você ainda pode usar a Luma para registrar refeições, perceber padrões e criar hábitos. Um médico ou nutricionista pode ajudar a definir metas adequadas para você."),
+        ["referral_low_bmi_weight_loss"] = (
+            "Your current weight is already in or below the lower part of the typical range for your height, so Luma won't suggest a weight-loss target.",
+            "Seu peso atual já está na faixa mais baixa (ou abaixo) do habitual para sua altura, por isso a Luma não sugere uma meta de perda de peso."),
+        ["referral_target_weight_below_healthy_range"] = (
+            "The goal weight entered is below the typical healthy range for your height, so Luma won't create a weight-loss plan towards it.",
+            "O peso desejado está abaixo da faixa saudável habitual para sua altura, por isso a Luma não cria um plano de perda de peso para ele."),
+        ["referral_age_weight_loss"] = (
+            "Above {maximumAge}, weight loss is best planned with a professional who can protect muscle and bone health.",
+            "Acima de {maximumAge} anos, a perda de peso deve ser planejada com um profissional que proteja a saúde dos músculos e ossos."),
+        ["insufficient_data_for_energy_estimate"] = (
+            "We need a bit more information to estimate your energy needs: {fields}.",
+            "Precisamos de mais algumas informações para estimar suas necessidades de energia: {fields}."),
+        ["physiological_profile_needed_for_equation"] = (
+            "The estimation equation uses a calculation profile (male or female physiology). It's optional — without it we won't guess, and we'll show guidance that doesn't rely on calories.",
+            "A equação de estimativa usa um perfil de cálculo (fisiologia masculina ou feminina). É opcional — sem ele não fazemos suposições e mostramos orientações que não dependem de calorias."),
+        ["non_calorie_guidance"] = (
+            "Meanwhile, you can focus on regular meals, plenty of vegetables, fruit and whole grains, a protein source at each meal, and noticing hunger and fullness.",
+            "Enquanto isso, você pode focar em refeições regulares, bastante verdura, legumes, frutas e grãos integrais, uma fonte de proteína em cada refeição e em perceber fome e saciedade."),
+        ["bmr_estimate"] = (
+            "Your estimated resting energy use (BMR) is about {bmr} kcal/day. This is an estimate of what your body uses at rest — it is not an eating target.",
+            "Seu gasto de energia estimado em repouso (TMB) é de cerca de {bmr} kcal/dia. É uma estimativa do que o corpo usa em repouso — não é uma meta de consumo."),
+        ["tdee_estimate"] = (
+            "Including your activity level (factor {factor}), your estimated daily energy use is about {tdee} kcal/day.",
+            "Considerando seu nível de atividade (fator {factor}), seu gasto diário estimado é de cerca de {tdee} kcal/dia."),
+        ["goal_gradual_deficit"] = (
+            "For gradual, sustainable weight loss, the target is about {deficit} kcal below your estimated daily use.",
+            "Para uma perda de peso gradual e sustentável, a meta fica cerca de {deficit} kcal abaixo do seu gasto diário estimado."),
+        ["goal_gradual_surplus"] = (
+            "For gradual weight gain, the target is about {surplus} kcal above your estimated daily use.",
+            "Para um ganho de peso gradual, a meta fica cerca de {surplus} kcal acima do seu gasto diário estimado."),
+        ["goal_maintenance"] = (
+            "Your target is set around your estimated daily use to help keep your weight steady.",
+            "Sua meta fica próxima do seu gasto diário estimado, para ajudar a manter o peso estável."),
+        ["goal_habits_maintenance"] = (
+            "Your goal is better eating habits, so the target is set around your estimated daily use — no deficit.",
+            "Seu objetivo é melhorar os hábitos, então a meta fica próxima do seu gasto diário estimado — sem déficit."),
+        ["review_adjustment_applied"] = (
+            "It includes a {adjustment} kcal change you accepted in a progress review.",
+            "Inclui um ajuste de {adjustment} kcal que você aceitou em uma revisão de progresso."),
+        ["no_safe_deficit_available"] = (
+            "Your estimated daily use is already close to the minimum Luma will suggest, so the target is set at maintenance. A dietitian can help if you'd like to explore weight loss safely.",
+            "Seu gasto diário estimado já está próximo do mínimo que a Luma sugere, por isso a meta fica na manutenção. Um nutricionista pode ajudar se você quiser buscar perda de peso com segurança."),
+        ["safety_floor_applied"] = (
+            "The target was kept at {floor} kcal or above, the minimum Luma will suggest for you.",
+            "A meta foi mantida em {floor} kcal ou mais, o mínimo que a Luma sugere para você."),
+        ["range_is_flexibility_not_goal"] = (
+            "Anywhere from {min} to {max} kcal is a good day. The range is there for flexibility — there's no need to eat more to reach the top of it.",
+            "Qualquer valor entre {min} e {max} kcal é um bom dia. A faixa existe para dar flexibilidade — não é preciso comer mais para chegar ao limite superior."),
+        ["protein_uses_adjusted_weight"] = (
+            "Protein is based on an adjusted reference weight for your height rather than total body weight.",
+            "A proteína é calculada com base em um peso de referência ajustado para sua altura, e não no peso total."),
+        ["protein_capped_by_energy_share"] = (
+            "Protein was limited so it stays within a sensible share of your total energy.",
+            "A proteína foi limitada para ficar dentro de uma proporção adequada da energia total."),
+        ["fat_reduced_for_minimum_carbohydrate"] = (
+            "Fat was reduced slightly so carbohydrate stays at a reference minimum.",
+            "A gordura foi um pouco reduzida para que os carboidratos fiquem no mínimo de referência."),
+        ["carbohydrate_below_reference_minimum"] = (
+            "Carbohydrate is below the usual reference of {minimum} g/day at this calorie level.",
+            "Os carboidratos ficam abaixo da referência usual de {minimum} g/dia neste nível de calorias."),
+        ["macro_split"] = (
+            "Suggested split ({preference}): protein {protein} g ({proteinPerKg} g/kg), fat about {fatPercent}% of energy, carbohydrate {carbohydrate} g including about {fibre} g fibre. You can change the style in settings.",
+            "Divisão sugerida ({preference}): proteína {protein} g ({proteinPerKg} g/kg), gordura cerca de {fatPercent}% da energia, carboidratos {carbohydrate} g incluindo cerca de {fibre} g de fibras. Você pode mudar o estilo nas configurações."),
+        ["estimates_disclaimer"] = (
+            "All numbers are estimates from population equations. Your real needs may differ, which is why Luma reviews your trend over several weeks.",
+            "Todos os valores são estimativas baseadas em equações populacionais. Suas necessidades reais podem ser diferentes, por isso a Luma revisa sua tendência ao longo de várias semanas."),
+        ["rules_pending_clinical_review"] = (
+            "These calculation rules are awaiting professional clinical review.",
+            "Estas regras de cálculo aguardam revisão clínica profissional."),
+
+        // --- Weekly review ----------------------------------------------------------
+        ["review_summary"] = (
+            "This review looked at {weeks} week(s). {consistentWeeks} recent week(s) had enough weigh-ins and food logs, and your diary covered about {diaryPercent}% of days.",
+            "Esta revisão considerou {weeks} semana(s). {consistentWeeks} semana(s) recente(s) tiveram pesagens e registros suficientes, e seu diário cobriu cerca de {diaryPercent}% dos dias."),
+        ["review_trend"] = (
+            "Your weight trend is about {trend} kg per week.",
+            "Sua tendência de peso é de cerca de {trend} kg por semana."),
+        ["review_trend_not_single_weigh_in"] = (
+            "Luma looks at the trend across weeks, not any single weigh-in — day-to-day changes are mostly water and are completely normal.",
+            "A Luma observa a tendência ao longo das semanas, e não uma pesagem isolada — variações diárias são principalmente água e são normais."),
+        ["review_outliers_excluded"] = (
+            "{count} weigh-in(s) looked very different from the rest and weren't used. You can check or correct them in your weight log.",
+            "{count} pesagem(ns) pareceu(ram) muito diferente(s) das demais e não foi(ram) usada(s). Você pode conferir ou corrigir no seu registro de peso."),
+        ["review_no_automated_target"] = (
+            "There's no automated calorie target to review right now, so this summary is just for your information.",
+            "No momento não há meta calórica automática para revisar, então este resumo é apenas informativo."),
+        ["review_need_more_data"] = (
+            "Luma needs {required} consistent weeks before suggesting any change (you have {have} so far). Keep logging when you can — there's no rush.",
+            "A Luma precisa de {required} semanas consistentes antes de sugerir qualquer mudança (até agora são {have}). Continue registrando quando puder — sem pressa."),
+        ["review_target_weight_reached"] = (
+            "You've reached your goal weight. It may be a good time to switch to a maintenance goal — you can do that in your profile.",
+            "Você chegou ao seu peso desejado. Pode ser um bom momento para mudar para um objetivo de manutenção — isso pode ser feito no seu perfil."),
+        ["review_losing_faster_than_intended"] = (
+            "You're losing weight faster than Luma intends for a sustainable pace, so a small increase is suggested.",
+            "Você está perdendo peso mais rápido do que o ritmo sustentável que a Luma pretende, por isso sugerimos um pequeno aumento."),
+        ["review_gaining_faster_than_intended"] = (
+            "Weight is going up faster than intended, so a small decrease is suggested.",
+            "O peso está subindo mais rápido do que o previsto, por isso sugerimos uma pequena redução."),
+        ["review_slower_than_expected"] = (
+            "Progress over the last few weeks has been slower than the estimate expected. Estimates are often off for individuals, so a small change is suggested.",
+            "O progresso nas últimas semanas foi mais lento do que a estimativa previa. Estimativas costumam variar de pessoa para pessoa, por isso sugerimos uma pequena mudança."),
+        ["review_maintenance_drifting_up"] = (
+            "Your weight has been drifting up a little over several weeks, so a small adjustment is suggested.",
+            "Seu peso vem subindo um pouco ao longo de várias semanas, por isso sugerimos um pequeno ajuste."),
+        ["review_maintenance_drifting_down"] = (
+            "Your weight has been drifting down over several weeks, so a small increase is suggested.",
+            "Seu peso vem caindo ao longo de várias semanas, por isso sugerimos um pequeno aumento."),
+        ["review_low_wellbeing_no_reduction"] = (
+            "You've reported low energy, hunger or mood lately, so Luma won't suggest eating less. If this continues, consider talking to a health professional.",
+            "Você relatou pouca energia, fome ou humor baixo recentemente, por isso a Luma não vai sugerir comer menos. Se isso continuar, considere conversar com um profissional de saúde."),
+        ["review_on_track"] = (
+            "Your trend is in line with your goal. No change is needed.",
+            "Sua tendência está de acordo com seu objetivo. Nenhuma mudança é necessária."),
+        ["review_adjustment_blocked_by_safety"] = (
+            "A change was considered but would go past Luma's safety limits, so your target stays the same.",
+            "Uma mudança foi considerada, mas ultrapassaria os limites de segurança da Luma, por isso sua meta continua a mesma."),
+        ["review_proposal"] = (
+            "Suggested change: {from} → {to} kcal/day ({delta} kcal).",
+            "Mudança sugerida: {from} → {to} kcal/dia ({delta} kcal)."),
+        ["review_requires_confirmation"] = (
+            "Nothing changes unless you accept it.",
+            "Nada muda a menos que você aceite."),
+    };
+
+    public static string Render(ExplanationItem item, string language)
+    {
+        if (!Templates.TryGetValue(item.Code, out var t))
+        {
+            return item.Code;
+        }
+
+        var template = IsPortuguese(language) ? t.Pt : t.En;
+        return Placeholder().Replace(template, m => item.Parameters.TryGetValue(m.Groups[1].Value, out var v) ? v : m.Value);
+    }
+
+    public static IReadOnlyList<string> RenderAll(IEnumerable<ExplanationItem> items, string language) =>
+        items.Select(i => Render(i, language)).ToList();
+
+    public static bool HasTemplate(string code) => Templates.ContainsKey(code);
+
+    public static bool IsPortuguese(string? language) => language?.StartsWith("pt", StringComparison.OrdinalIgnoreCase) == true;
+
+    [GeneratedRegex(@"\{(\w+)\}")]
+    private static partial Regex Placeholder();
+}

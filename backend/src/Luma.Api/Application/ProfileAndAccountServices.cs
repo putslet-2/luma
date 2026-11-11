@@ -1,0 +1,284 @@
+using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
+using System.Text;
+using Luma.Infrastructure.Data;
+using Luma.Nutrition;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
+
+namespace Luma.Api.Application;
+
+// ---------------------------------------------------------------- Auth
+
+public sealed class AuthOptions
+{
+    /// <summary>HMAC signing key, at least 32 bytes. Set via user-secrets or environment, never in source.</summary>
+    public string SigningKey { get; set; } = "";
+    public string Issuer { get; set; } = "luma-api";
+    public string Audience { get; set; } = "luma-app";
+    public int TokenLifetimeHours { get; set; } = 24 * 7;
+}
+
+public sealed record RegisterRequest(
+    [Required, EmailAddress, StringLength(320)] string Email,
+    [Required, StringLength(200, MinimumLength = 10)] string Password,
+    [RegularExpression("^(en|pt-BR)$")] string? PreferredLanguage);
+
+public sealed record LoginRequest([Required] string Email, [Required] string Password);
+
+public sealed record AuthResponse(string AccessToken, DateTimeOffset ExpiresAt, Guid UserId);
+
+public sealed class AuthService(LumaDbContext db, IOptions<AuthOptions> options, TimeProvider clock)
+{
+    private static readonly PasswordHasher<UserAccount> Hasher = new();
+
+    public async Task<AuthResponse> RegisterAsync(RegisterRequest r, CancellationToken ct)
+    {
+        var email = r.Email.Trim().ToLowerInvariant();
+        if (await db.Accounts.AnyAsync(a => a.Email == email, ct)) throw new ApiException(409, "email_in_use");
+        var account = new UserAccount { Email = email, PasswordHash = "", PreferredLanguage = r.PreferredLanguage ?? "en" };
+        account.PasswordHash = Hasher.HashPassword(account, r.Password);
+        db.Accounts.Add(account);
+        await db.SaveChangesAsync(ct);
+        return Issue(account);
+    }
+
+    public async Task<AuthResponse> LoginAsync(LoginRequest r, CancellationToken ct)
+    {
+        var email = r.Email.Trim().ToLowerInvariant();
+        var account = await db.Accounts.SingleOrDefaultAsync(a => a.Email == email, ct);
+        if (account is null || Hasher.VerifyHashedPassword(account, account.PasswordHash, r.Password) == PasswordVerificationResult.Failed)
+            throw new ApiException(401, "invalid_credentials");
+        return Issue(account);
+    }
+
+    private AuthResponse Issue(UserAccount account)
+    {
+        var o = options.Value;
+        var expires = clock.GetUtcNow().AddHours(o.TokenLifetimeHours);
+        var token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+        {
+            Issuer = o.Issuer,
+            Audience = o.Audience,
+            Subject = new ClaimsIdentity([new Claim(JwtRegisteredClaimNames.Sub, account.Id.ToString()), new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())]),
+            NotBefore = clock.GetUtcNow().UtcDateTime,
+            IssuedAt = clock.GetUtcNow().UtcDateTime,
+            Expires = expires.UtcDateTime,
+            SigningCredentials = new SigningCredentials(SigningKey(o), SecurityAlgorithms.HmacSha256),
+        });
+        return new AuthResponse(token, expires, account.Id);
+    }
+
+    public static SymmetricSecurityKey SigningKey(AuthOptions o)
+    {
+        var bytes = Encoding.UTF8.GetBytes(o.SigningKey);
+        if (bytes.Length < 32) throw new InvalidOperationException("Auth:SigningKey must be at least 32 bytes. Set it with dotnet user-secrets.");
+        return new SymmetricSecurityKey(bytes);
+    }
+}
+
+// ---------------------------------------------------------------- Consents
+
+public sealed record ConsentRequest(ConsentType Type, bool Granted);
+public sealed record ConsentState(ConsentType Type, bool Granted, string? PolicyVersion, DateTimeOffset? RecordedAt);
+
+public sealed class ConsentAppService(LumaDbContext db, IAuditLog audit)
+{
+    public async Task<IReadOnlyList<ConsentState>> GetAsync(Guid userId, CancellationToken ct)
+    {
+        var all = await db.Consents.AsNoTracking().Where(c => c.UserId == userId).ToListAsync(ct);
+        return Enum.GetValues<ConsentType>().Select(t =>
+        {
+            var latest = all.Where(c => c.Type == t).OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id).FirstOrDefault();
+            return new ConsentState(t, latest?.Granted == true, latest?.PolicyVersion, latest?.CreatedAt);
+        }).ToList();
+    }
+
+    public async Task RecordAsync(Guid userId, ConsentRequest r, CancellationToken ct)
+    {
+        db.Consents.Add(new ConsentRecord { UserId = userId, Type = r.Type, Granted = r.Granted, PolicyVersion = ConsentPolicies.CurrentPolicyVersion });
+        audit.Record(userId, $"consent.{r.Type}.{(r.Granted ? "granted" : "withdrawn")}");
+        await db.SaveChangesAsync(ct);
+    }
+}
+
+// ---------------------------------------------------------------- Profile
+
+public sealed record ProfileRequest
+{
+    public DateOnly? DateOfBirth { get; init; }
+    public required BodyMeasurementInput Measurements { get; init; }
+    public PhysiologicalCalculationProfile? PhysiologicalCalculationProfile { get; init; }
+    public ActivityLevel? ActivityLevel { get; init; }
+    public PrimaryGoal? PrimaryGoal { get; init; }
+    public MacroPreference MacroPreference { get; init; } = MacroPreference.Balanced;
+    public DietaryPattern DietaryPattern { get; init; } = DietaryPattern.Omnivore;
+    [MaxLength(20)] public List<string> DietaryPreferences { get; init; } = [];
+    [MaxLength(30)] public List<string> Allergies { get; init; } = [];
+    public bool SafetyQuestionnaireCompleted { get; init; }
+    public List<SafetyFlag> SafetyFlags { get; init; } = [];
+}
+
+public sealed record ProfileResponse(
+    DateOnly? DateOfBirth, MeasurementSystem MeasurementSystem, double? HeightCm, double? CurrentWeightKg, double? TargetWeightKg,
+    double? HeightFeet, double? HeightInches, double? CurrentWeightLb, double? TargetWeightLb,
+    PhysiologicalCalculationProfile? PhysiologicalCalculationProfile, ActivityLevel? ActivityLevel, PrimaryGoal? PrimaryGoal,
+    MacroPreference MacroPreference, DietaryPattern DietaryPattern, IReadOnlyList<string> DietaryPreferences, IReadOnlyList<string> Allergies,
+    bool SafetyQuestionnaireCompleted, IReadOnlyList<SafetyFlag> SafetyFlags);
+
+public sealed record ProfileUpdateResponse(ProfileResponse Profile, TargetResponse Target);
+
+public sealed class ProfileService(LumaDbContext db, NutritionTargetService targets, IAuditLog audit)
+{
+    public async Task<ProfileResponse?> GetAsync(Guid userId, CancellationToken ct)
+    {
+        var account = await db.Accounts.AsNoTracking().SingleAsync(a => a.Id == userId, ct);
+        var p = await db.Profiles.AsNoTracking().Include(x => x.DietaryPreferences).Include(x => x.Allergies)
+            .SingleOrDefaultAsync(x => x.UserId == userId, ct);
+        return p is null ? null : ToResponse(p, account.MeasurementSystem);
+    }
+
+    public async Task<ProfileUpdateResponse> UpdateAsync(Guid userId, ProfileRequest r, string language, CancellationToken ct)
+    {
+        var (m, errors) = MeasurementNormalizer.Normalize(r.Measurements);
+        if (errors.Count > 0) throw new ApiException(400, "invalid_measurements", string.Join("; ", errors.Select(e => $"{e.Field}:{e.Code}")));
+
+        var account = await db.Accounts.SingleAsync(a => a.Id == userId, ct);
+        account.MeasurementSystem = r.Measurements.System;
+
+        var p = await db.Profiles.Include(x => x.DietaryPreferences).Include(x => x.Allergies).SingleOrDefaultAsync(x => x.UserId == userId, ct);
+        if (p is null)
+        {
+            p = new UserProfile { UserId = userId };
+            db.Profiles.Add(p);
+        }
+
+        p.DateOfBirth = r.DateOfBirth;
+        p.HeightCm = m.HeightCm is { } h ? Math.Round(h, 2) : null;
+        p.CurrentWeightKg = m.WeightKg is { } w ? Math.Round(w, 3) : null;
+        p.TargetWeightKg = m.TargetWeightKg is { } t ? Math.Round(t, 3) : null;
+        p.PhysiologicalProfile = r.PhysiologicalCalculationProfile;
+        p.ActivityLevel = r.ActivityLevel;
+        p.PrimaryGoal = r.PrimaryGoal;
+        p.MacroPreference = r.MacroPreference;
+        p.DietaryPattern = r.DietaryPattern;
+        p.SafetyQuestionnaireCompleted = r.SafetyQuestionnaireCompleted;
+        p.SafetyFlags = r.SafetyFlags.Distinct().ToList();
+
+        var prefs = Normalize(r.DietaryPreferences);
+        p.DietaryPreferences.RemoveAll(d => !prefs.Contains(d.Code));
+        p.DietaryPreferences.AddRange(prefs.Where(c => p.DietaryPreferences.All(d => d.Code != c)).Select(c => new DietaryPreference { Code = c }));
+        var allergies = Normalize(r.Allergies);
+        p.Allergies.RemoveAll(a => !allergies.Contains(a.Allergen));
+        p.Allergies.AddRange(allergies.Where(c => p.Allergies.All(a => a.Allergen != c)).Select(c => new Allergy { Allergen = c }));
+
+        audit.Record(userId, "profile.updated", nameof(UserProfile), p.Id);
+        await db.SaveChangesAsync(ct);
+
+        var (target, result) = await targets.RecalculateAsync(userId, CalculationTrigger.ProfileUpdated, null, ct);
+        return new ProfileUpdateResponse(ToResponse(p, account.MeasurementSystem), NutritionTargetService.ToResponse(target, result, language));
+    }
+
+    private static List<string> Normalize(IEnumerable<string> codes) =>
+        codes.Select(c => c.Trim().ToLowerInvariant()).Where(c => c.Length is > 0 and <= 64).Distinct().ToList();
+
+    private static ProfileResponse ToResponse(UserProfile p, MeasurementSystem system)
+    {
+        double? totalInches = p.HeightCm is { } h ? UnitConversion.CmToInches(h) : null;
+        double? feet = totalInches is { } ti ? Math.Floor(ti / 12) : null;
+        double? inches = totalInches is { } ti2 ? Math.Round(ti2 - (Math.Floor(ti2 / 12) * 12), 1) : null;
+        return new ProfileResponse(p.DateOfBirth, system, p.HeightCm, p.CurrentWeightKg, p.TargetWeightKg, feet, inches,
+            p.CurrentWeightKg is { } w ? Math.Round(UnitConversion.KgToPounds(w), 1) : null,
+            p.TargetWeightKg is { } t ? Math.Round(UnitConversion.KgToPounds(t), 1) : null,
+            p.PhysiologicalProfile, p.ActivityLevel, p.PrimaryGoal, p.MacroPreference, p.DietaryPattern,
+            p.DietaryPreferences.Select(d => d.Code).ToList(), p.Allergies.Select(a => a.Allergen).ToList(),
+            p.SafetyQuestionnaireCompleted, p.SafetyFlags);
+    }
+}
+
+// ---------------------------------------------------------------- Weight / activity / wellbeing
+
+public sealed record WeightEntryRequest(DateOnly Date, [Range(0.1, 1500)] double Weight, MeasurementSystem Unit);
+public sealed record WeightEntryResponse(Guid Id, DateOnly Date, double WeightKg, double WeightLb);
+public sealed record ActivityEntryRequest(DateOnly Date, [Required, StringLength(64)] string ActivityType, [Range(1, 1440)] int Minutes);
+public sealed record WellbeingEntryRequest(DateOnly Date, [Range(1, 5)] int Energy, [Range(1, 5)] int Hunger, [Range(1, 5)] int Mood);
+
+public sealed class TrackingService(LumaDbContext db, NutritionRuleSet rules, IAuditLog audit)
+{
+    public async Task<WeightEntryResponse> AddWeightAsync(Guid userId, WeightEntryRequest r, CancellationToken ct)
+    {
+        var kg = r.Unit == MeasurementSystem.Imperial ? UnitConversion.PoundsToKg(r.Weight) : r.Weight;
+        if (kg < rules.MinimumWeightKg || kg > rules.MaximumWeightKg) throw new ApiException(400, "weight_out_of_range");
+        var entry = new WeightEntry { UserId = userId, Date = r.Date, WeightKg = Math.Round(kg, 3) };
+        db.WeightEntries.Add(entry);
+        audit.Record(userId, "weight.added", nameof(WeightEntry), entry.Id);
+        await db.SaveChangesAsync(ct);
+        return ToResponse(entry);
+    }
+
+    public async Task<IReadOnlyList<WeightEntryResponse>> WeightsAsync(Guid userId, DateOnly from, DateOnly to, CancellationToken ct) =>
+        (await db.WeightEntries.AsNoTracking().Where(w => w.UserId == userId && w.Date >= from && w.Date <= to)
+            .OrderBy(w => w.Date).ThenBy(w => w.CreatedAt).ToListAsync(ct)).Select(ToResponse).ToList();
+
+    public async Task DeleteWeightAsync(Guid userId, Guid id, CancellationToken ct)
+    {
+        var entry = await db.WeightEntries.SingleOrDefaultAsync(w => w.Id == id && w.UserId == userId, ct) ?? throw new ApiException(404, "not_found");
+        db.WeightEntries.Remove(entry);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task AddActivityAsync(Guid userId, ActivityEntryRequest r, CancellationToken ct)
+    {
+        db.ActivityEntries.Add(new ActivityEntry { UserId = userId, Date = r.Date, ActivityType = r.ActivityType.Trim(), Minutes = r.Minutes });
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task AddWellbeingAsync(Guid userId, WellbeingEntryRequest r, CancellationToken ct)
+    {
+        db.WellbeingEntries.Add(new WellbeingEntry { UserId = userId, Date = r.Date, Energy = r.Energy, Hunger = r.Hunger, Mood = r.Mood });
+        await db.SaveChangesAsync(ct);
+    }
+
+    private static WeightEntryResponse ToResponse(WeightEntry w) => new(w.Id, w.Date, w.WeightKg, Math.Round(UnitConversion.KgToPounds(w.WeightKg), 1));
+}
+
+// ---------------------------------------------------------------- GDPR
+
+public sealed class PrivacyService(LumaDbContext db)
+{
+    /// <summary>Right of access / portability: everything Luma stores about the user, decrypted.</summary>
+    public async Task<object> ExportAsync(Guid userId, CancellationToken ct)
+    {
+        var account = await db.Accounts.AsNoTracking().SingleAsync(a => a.Id == userId, ct);
+        return new
+        {
+            exportedAt = DateTimeOffset.UtcNow,
+            account = new { account.Id, account.Email, account.PreferredLanguage, account.MeasurementSystem, account.CreatedAt },
+            consents = await db.Consents.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct),
+            profile = await db.Profiles.AsNoTracking().Include(p => p.DietaryPreferences).Include(p => p.Allergies).SingleOrDefaultAsync(p => p.UserId == userId, ct),
+            nutritionTargets = await db.Targets.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct),
+            calculationHistory = await db.CalculationHistory.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct),
+            meals = await db.Meals.AsNoTracking().Include(m => m.Items).Where(x => x.UserId == userId).ToListAsync(ct),
+            diaryDays = await db.DiaryDays.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct),
+            weightEntries = await db.WeightEntries.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct),
+            activityEntries = await db.ActivityEntries.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct),
+            wellbeingEntries = await db.WellbeingEntries.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct),
+            weeklyReviews = await db.WeeklyReviews.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct),
+            userFoods = await db.Foods.AsNoTracking().Include(f => f.Nutrients).Where(f => f.CreatedByUserId == userId).ToListAsync(ct),
+            auditEvents = await db.AuditEvents.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct),
+        };
+    }
+
+    /// <summary>Right to erasure: deletes the account and all linked data (cascades), user foods and audit rows.</summary>
+    public async Task DeleteAsync(Guid userId, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Foods.Where(f => f.CreatedByUserId == userId).ExecuteDeleteAsync(ct);
+        await db.AuditEvents.Where(a => a.UserId == userId).ExecuteDeleteAsync(ct);
+        await db.Accounts.Where(a => a.Id == userId).ExecuteDeleteAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+}

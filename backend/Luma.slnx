@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Luma.Api/Luma.Api.csproj" />
+    <Project Path="src/Luma.Infrastructure/Luma.Infrastructure.csproj" />
+    <Project Path="src/Luma.Nutrition/Luma.Nutrition.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Luma.Api.IntegrationTests/Luma.Api.IntegrationTests.csproj" />
+    <Project Path="tests/Luma.Nutrition.Tests/Luma.Nutrition.Tests.csproj" />
+  </Folder>
+</Solution>

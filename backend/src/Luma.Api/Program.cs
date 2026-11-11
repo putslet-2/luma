@@ -1,0 +1,135 @@
+using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
+using Luma.Api.Application;
+using Luma.Infrastructure.Coach;
+using Luma.Infrastructure.Data;
+using Luma.Infrastructure.Foods;
+using Luma.Nutrition;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
+
+var builder = WebApplication.CreateBuilder(args);
+var config = builder.Configuration;
+
+// --- Options ------------------------------------------------------------------------
+builder.Services.Configure<AuthOptions>(config.GetSection("Auth"));
+builder.Services.Configure<UsdaOptions>(config.GetSection("Usda"));
+builder.Services.Configure<AnthropicOptions>(config.GetSection("Anthropic"));
+builder.Services.Configure<NutritionRuleSet>(config.GetSection("NutritionRules"));
+builder.Services.Configure<WeeklyReviewRules>(config.GetSection("WeeklyReviewRules"));
+builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<NutritionRuleSet>>().Value);
+builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<WeeklyReviewRules>>().Value);
+
+// --- Calculation engine (pure, stateless) ---------------------------------------------
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<INutritionCalculationService, NutritionCalculationService>();
+builder.Services.AddSingleton<IWeeklyProgressReviewService, WeeklyProgressReviewService>();
+
+// --- Persistence and encryption at rest ---------------------------------------------
+var keysPath = config["DataProtection:KeysPath"] ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".luma", "dp-keys");
+builder.Services.AddDataProtection().SetApplicationName("Luma").PersistKeysToFileSystem(new DirectoryInfo(keysPath));
+builder.Services.AddDbContext<LumaDbContext>(o => o.UseNpgsql(config.GetConnectionString("Luma")));
+
+// --- External services (server-side keys only) ----------------------------------------
+builder.Services.AddHttpClient<IFoodDataProvider, UsdaFoodDataCentralClient>((sp, http) =>
+{
+    http.BaseAddress = new Uri(sp.GetRequiredService<IOptions<UsdaOptions>>().Value.BaseUrl);
+    http.Timeout = TimeSpan.FromSeconds(10);
+});
+builder.Services.AddSingleton<ICoachModelClient, AnthropicCoachModelClient>();
+
+// --- Application services -------------------------------------------------------------
+builder.Services.AddScoped<IAuditLog, AuditLog>();
+builder.Services.AddScoped<AuthService>();
+builder.Services.AddScoped<ConsentAppService>();
+builder.Services.AddScoped<ProfileService>();
+builder.Services.AddScoped<NutritionTargetService>();
+builder.Services.AddScoped<WeeklyReviewService>();
+builder.Services.AddScoped<FoodService>();
+builder.Services.AddScoped<MealService>();
+builder.Services.AddScoped<TrackingService>();
+builder.Services.AddScoped<DashboardService>();
+builder.Services.AddScoped<CoachService>();
+builder.Services.AddScoped<PrivacyService>();
+
+// --- Authentication & authorization ---------------------------------------------------
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+    .Configure<IOptions<AuthOptions>>((o, auth) =>
+    {
+        o.MapInboundClaims = false;
+        o.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidIssuer = auth.Value.Issuer,
+            ValidAudience = auth.Value.Audience,
+            IssuerSigningKey = AuthService.SigningKey(auth.Value),
+            NameClaimType = "sub",
+        };
+    });
+builder.Services.AddScoped<IAuthorizationHandler, ConsentRequirementHandler>();
+builder.Services.AddAuthorizationBuilder()
+    .AddPolicy(ConsentPolicies.HealthData, p => p.RequireAuthenticatedUser().AddRequirements(new ConsentRequirement(ConsentType.HealthDataProcessing)));
+
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.AddPolicy("auth", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = config.GetValue("RateLimits:AuthPerMinute", 10), Window = TimeSpan.FromMinutes(1) }));
+    o.AddPolicy("coach", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.User.FindFirst("sub")?.Value ?? "anonymous",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = config.GetValue("RateLimits:CoachPerMinute", 10), Window = TimeSpan.FromMinutes(1) }));
+});
+
+builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
+    p.WithOrigins(config.GetSection("Cors:Origins").Get<string[]>() ?? []).AllowAnyHeader().AllowAnyMethod()));
+
+builder.Services.AddControllers().AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+builder.Services.AddProblemDetails();
+builder.Services.AddOpenApi();
+
+var app = builder.Build();
+
+app.UseExceptionHandler(errorApp => errorApp.Run(async ctx =>
+{
+    var ex = ctx.Features.Get<IExceptionHandlerFeature>()?.Error;
+    var (status, code) = ex switch
+    {
+        ApiException api => (api.Status, api.Code),
+        UnauthorizedAccessException => (401, "unauthorized"),
+        _ => (500, "server_error"),
+    };
+    ctx.Response.StatusCode = status;
+    await Results.Problem(statusCode: status, title: code, detail: ex is ApiException ? ex.Message : null,
+        extensions: new Dictionary<string, object?> { ["code"] = code }).ExecuteAsync(ctx);
+}));
+
+if (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi();
+}
+else if (!app.Environment.IsEnvironment("Testing"))
+{
+    app.UseHsts();
+    app.UseHttpsRedirection();
+}
+
+if (config.GetValue("Database:MigrateOnStartup", app.Environment.IsDevelopment()))
+{
+    using var scope = app.Services.CreateScope();
+    scope.ServiceProvider.GetRequiredService<LumaDbContext>().Database.Migrate();
+}
+
+app.UseCors();
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseRateLimiter();
+app.MapControllers();
+app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+
+app.Run();
+
+public partial class Program;
