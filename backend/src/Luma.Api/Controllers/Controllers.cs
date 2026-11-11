@@ -107,8 +107,19 @@ public sealed class FoodsController(FoodService foods) : ControllerBase
 }
 
 [ApiController, Route("api/meals"), Authorize(Policy = ConsentPolicies.HealthData)]
-public sealed class MealsController(MealService meals, MealLoggingService logging, QuickLoggingService quick, TimeProvider clock) : ControllerBase
+public sealed class MealsController(MealService meals, MealLoggingService logging, QuickLoggingService quick, MealSuggestionService suggestions, TimeProvider clock)
+    : ControllerBase
 {
+    /// <summary>Everyday Brazilian meals sized to the user's target for this meal, fitting their diet and allergies.</summary>
+    [HttpGet("suggestions")]
+    public Task<MealSuggestionsResponse> Suggestions([FromQuery] Luma.Infrastructure.Data.MealType mealType, [FromQuery] DateOnly? date, CancellationToken ct = default) =>
+        suggestions.SuggestAsync(User.UserId(), date ?? DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime), mealType, Request.Language(), ct);
+
+    /// <summary>Adds a suggested meal with the portions shown.</summary>
+    [HttpPost("suggestions/{id}/log")]
+    public Task<SaveMealResponse> LogSuggestion(string id, LogSuggestionRequest r, CancellationToken ct) =>
+        suggestions.LogAsync(User.UserId(), id, r, Request.Language(), ct);
+
     /// <summary>Foods the user logs most, with last time's portion, for one-tap adding.</summary>
     [HttpGet("recent-foods")]
     public Task<IReadOnlyList<RecentFoodResponse>> RecentFoods([FromQuery] int limit = 15, CancellationToken ct = default) =>

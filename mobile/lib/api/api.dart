@@ -124,6 +124,14 @@ class Api {
     return [for (final id in r['addedItemIds'] as List) id as String];
   }
 
+  /// Brazilian meal ideas sized for this meal of the user's day.
+  Future<Map<String, dynamic>> mealSuggestions(String date, String mealType) async =>
+      await get('/api/meals/suggestions?date=$date&mealType=$mealType') as Map<String, dynamic>;
+  Future<List<String>> logSuggestion(String id, String date, String mealType, String idempotencyKey) async {
+    final r = await post('/api/meals/suggestions/$id/log', {'date': date, 'mealType': mealType, 'idempotencyKey': idempotencyKey});
+    return [for (final id in r['addedItemIds'] as List) id as String];
+  }
+
   Future<void> deleteFavourite(String id) => delete('/api/favourites/$id');
   Future<void> deleteItem(String id) => delete('/api/meals/items/$id');
   Future<void> setDayComplete(String date, bool complete) => put('/api/meals/days/$date/complete?complete=$complete');

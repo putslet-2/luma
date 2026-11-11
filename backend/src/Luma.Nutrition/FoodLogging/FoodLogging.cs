@@ -45,6 +45,9 @@ public enum EntryMethod
 
     /// <summary>Added again from a recent item, yesterday's meal or a favourite (values copied as logged).</summary>
     Repeat,
+
+    /// <summary>A suggested meal (Brazilian meals built from TACO foods).</summary>
+    Suggestion,
 }
 
 /// <summary>

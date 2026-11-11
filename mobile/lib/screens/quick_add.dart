@@ -72,24 +72,7 @@ class _QuickAddPanelState extends State<QuickAddPanel> {
     try {
       final added = await save(const Uuid().v4());
       widget.onChanged();
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(session.t('quickAdded', {'what': what, 'meal': session.t('Meal_${widget.mealType}')})),
-            duration: const Duration(seconds: 8),
-            persist: false, // a bar with a button would otherwise stay until dismissed
-            action: SnackBarAction(
-              label: session.t('undo'),
-              onPressed: () async {
-                for (final id in added) {
-                  await session.api.deleteItem(id);
-                }
-                widget.onChanged();
-              },
-            ),
-          ),
-        );
+      showAddedBar(messenger, session, widget.mealType, what, added, widget.onChanged);
     } on ApiException {
       messenger.showSnackBar(SnackBar(content: Text(session.t('genericError'))));
     } catch (_) {
@@ -223,6 +206,28 @@ class _QuickAddPanelState extends State<QuickAddPanel> {
       ],
     );
   }
+}
+
+/// "Added to Lunch: … · Undo". Undo deletes the added items. Closes by itself after 8 seconds.
+void showAddedBar(ScaffoldMessengerState messenger, Session session, String mealType, String what, List<String> added, VoidCallback onChanged) {
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(session.t('quickAdded', {'what': what, 'meal': session.t('Meal_$mealType')})),
+        duration: const Duration(seconds: 8),
+        persist: false, // a bar with a button would otherwise stay until dismissed
+        action: SnackBarAction(
+          label: session.t('undo'),
+          onPressed: () async {
+            for (final id in added) {
+              await session.api.deleteItem(id);
+            }
+            onChanged();
+          },
+        ),
+      ),
+    );
 }
 
 /// Saves a logged meal as a favourite. Returns true when saved.

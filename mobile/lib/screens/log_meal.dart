@@ -14,6 +14,7 @@ import '../ui/widgets.dart';
 import 'barcode_scanner.dart';
 import 'paywall.dart';
 import 'quick_add.dart';
+import 'suggestions.dart';
 
 /// Entry point for logging a meal: search the database, describe it in words, or use a photo.
 /// Every path ends in [ConfirmMealScreen]; nothing is saved before the user confirms.
@@ -26,7 +27,7 @@ class LogMealScreen extends StatefulWidget {
 }
 
 class _LogMealScreenState extends State<LogMealScreen> with SingleTickerProviderStateMixin {
-  late final _tabs = TabController(length: 4, vsync: this);
+  late final _tabs = TabController(length: 5, vsync: this);
 
   /// True once a quick add (or undo) happened, so the dashboard refreshes when this screen closes.
   bool _changed = false;
@@ -47,7 +48,7 @@ class _LogMealScreenState extends State<LogMealScreen> with SingleTickerProvider
     if (saved == true && mounted && (ModalRoute.of(context)?.isCurrent ?? false)) Navigator.of(context).pop(true);
   }
 
-  /// Tabs grow with the text size, and scroll sideways when large text no longer fits four across.
+  /// Tabs grow with the text size, and scroll sideways when large text no longer fits five across.
   PreferredSizeWidget _tabBar(BuildContext context) {
     final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
     final height = 24 + 10 + MediaQuery.textScalerOf(context).scale(20) + 8; // icon + gap + one line of label + padding
@@ -59,6 +60,7 @@ class _LogMealScreenState extends State<LogMealScreen> with SingleTickerProvider
       tabs: [
         tab(Icons.history, 'modeQuick'),
         tab(Icons.search, 'modeSearch'),
+        tab(Icons.lightbulb_outline, 'modeIdeas'),
         tab(Icons.edit_note, 'modeDescribe'),
         tab(Icons.photo_camera_outlined, 'modePhoto'),
       ],
@@ -88,6 +90,7 @@ class _LogMealScreenState extends State<LogMealScreen> with SingleTickerProvider
               },
             ),
             FoodSearchPanel(onPick: (food) => _review([draftForFood(food)])),
+            SuggestionsPanel(date: widget.date, mealType: widget.mealType, onChanged: () => _changed = true),
             _DescribePanel(onDraft: (d) => _review(d.items, draft: d)),
             _PhotoPanel(onDraft: (d) => _review(d.items, draft: d)),
           ],

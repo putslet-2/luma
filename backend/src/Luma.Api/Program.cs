@@ -88,6 +88,7 @@ builder.Services.AddScoped<WeeklyReviewService>();
 builder.Services.AddScoped<FoodService>();
 builder.Services.AddScoped<MealService>();
 builder.Services.AddScoped<QuickLoggingService>();
+builder.Services.AddScoped<MealSuggestionService>();
 builder.Services.AddScoped<TrackingService>();
 builder.Services.AddScoped<DashboardService>();
 builder.Services.AddScoped<CoachService>();

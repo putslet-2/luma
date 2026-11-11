@@ -56,11 +56,11 @@ The web port must be 8081 in development because that is the origin the API allo
 ### Test
 
 ```bash
-cd backend && dotnet test            # 319 unit tests + 117 integration tests (uses database luma_test)
+cd backend && dotnet test            # 319 unit tests + 129 integration tests (uses database luma_test)
 ```
 
 ```bash
-cd mobile && flutter analyze && flutter test   # 100 tests, incl. large-text layouts, screen-reader labels, contrast
+cd mobile && flutter analyze && flutter test   # 109 tests, incl. large-text layouts, screen-reader labels, contrast
 ```
 
 ## API
@@ -146,6 +146,23 @@ targets are unchanged. Details in the assumptions doc, section 9.
 API: `GET /api/meals/recent-foods`, `POST /api/meals/repeat`, `GET/POST /api/favourites`,
 `POST /api/favourites/{id}/log`, `DELETE /api/favourites/{id}`. Favourites are included in the data export and deleted
 with the account.
+
+## Meal ideas (Brazilian)
+
+**Add food → Ideas** suggests everyday Brazilian meals for the meal being logged: pão francês with queijo minas, cuscuz
+with egg, tapioca, arroz com feijão with chicken, beef, fish, eggs or tofu, Romeu e Julieta, and more.
+
+- Every food is a TACO food (the Brazilian food composition table), so the numbers are verified, not made up by AI.
+- Portions are resized to the user's share of the daily target for that meal (breakfast 25 %, lunch 35 %, dinner 30 %,
+  snack 10 %), between 0.7× and 1.5× the usual portion, rounded to 5 g. Coffee and olive oil keep a fixed amount.
+  Without a target, usual portions are shown.
+- Meals that don't fit the user's eating style (pescatarian, vegetarian, vegan), preferences (lactose free, gluten free,
+  halal/no pork) or allergies (gluten, milk, egg, peanut, nuts, fish, honey; English or Portuguese) are left out.
+  If an allergy can't be checked automatically, the app asks the user to check the ingredients.
+- **Add this meal** adds it with the portions shown, with Undo; amounts can be changed afterwards on the Today screen.
+- A different idea comes first each day. The catalog is in `MealSuggestionService.Catalog`.
+
+API: `GET /api/meals/suggestions?mealType=Lunch&date=…`, `POST /api/meals/suggestions/{id}/log`.
 
 ## Speak your meal
 
