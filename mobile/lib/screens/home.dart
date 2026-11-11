@@ -6,6 +6,10 @@ import '../api/models.dart';
 import '../state/session.dart';
 import '../ui/widgets.dart';
 import 'fasting.dart';
+import '../ui/ad_banner.dart';
+
+import 'package:provider/provider.dart';
+
 import 'log_meal.dart';
 import 'onboarding.dart';
 import 'tabs.dart';
@@ -185,6 +189,7 @@ class _TodayScreenState extends State<TodayScreen> {
                 for (final e in data.weeklyExplanation) Muted(e),
               ],
             ),
+          AdBanner(show: context.watch<Session>().showAds),
           Center(child: Muted(context.t('dataSource'))),
         ],
       ),

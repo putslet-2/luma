@@ -41,6 +41,7 @@ public sealed class FakeFoodProvider : IFoodDataProvider
         new(FoodSources.UsdaCode, "173944", "SR Legacy", "Bananas, raw", null, BaseUnit.Gram, null, null, null, N(89, 1.09, 22.8, 0.33, 2.6), []),
         new(FoodSources.UsdaCode, "168878", "SR Legacy", "Rice, white, long-grain, regular, cooked", null, BaseUnit.Gram, null, null, null, N(130, 2.69, 28.17, 0.28, 0.4), []),
         new(FoodSources.UsdaCode, "171477", "SR Legacy", "Chicken, broilers or fryers, breast, meat only, cooked, grilled", null, BaseUnit.Gram, null, null, null, N(165, 31.02, 0, 3.57, 0), []),
+        new(FoodSources.UsdaCode, "900002", "SR Legacy", "Kohlrabi, raw", null, BaseUnit.Gram, null, null, null, N(27, 1.7, 6.2, 0.1, 3.6), []),
         new(FoodSources.UsdaCode, "900001", "Survey (FNDDS)", "Salad, mixed greens", null, BaseUnit.Gram, null, null, null, N(20, 1.5, 3.6, 0.2, 2.0), []),
         new(FoodSources.UsdaCode, "2098640", "Branded", "ORANGE JUICE", "PRAIRIE FARMS", BaseUnit.Millilitre, "072730292413", 240, "8 OZA",
             N(46, 0.83, 10.83, 0, 0), [new ExternalPortion("1 serving (8 oza)", 240)]),
@@ -156,6 +157,8 @@ public sealed class LumaApiFactory : WebApplicationFactory<Program>
     public FakeFoodProvider Foods { get; } = new();
     public string PhotoPath { get; } = Path.Combine(Path.GetTempPath(), "luma-test-photos-" + Guid.NewGuid().ToString("N"));
 
+    public const string WebhookSecret = "Bearer test-webhook-secret";
+
     public const string ConnectionString = "Host=localhost;Port=5432;Database=luma_test;Username=luma";
 
     public LumaApiFactory()
@@ -178,7 +181,9 @@ public sealed class LumaApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("RateLimits:AiPerMinute", "10000");
         builder.UseSetting("Photos:Path", PhotoPath);
         builder.UseSetting("Photos:RunRetentionWorker", "false");
-        builder.UseSetting("FoodDatasets:ImportOnStartup", "false"); // tests import small, known subsets themselves
+        builder.UseSetting("FoodDatasets:ImportOnStartup", "false");
+        builder.UseSetting("RevenueCat:WebhookAuthorization", WebhookSecret);
+        builder.UseSetting("Membership:AllowTestActivation", "true"); // tests import small, known subsets themselves
         builder.ConfigureServices(s =>
         {
             s.RemoveAll<TimeProvider>();

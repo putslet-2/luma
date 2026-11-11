@@ -9,6 +9,12 @@ import '../api/api.dart';
 import '../state/session.dart';
 import '../ui/widgets.dart';
 import 'fasting.dart';
+import 'log_meal.dart' show allowanceText, handleLimit;
+import 'paywall.dart';
+import '../ui/ad_banner.dart';
+
+import 'package:provider/provider.dart';
+
 import 'onboarding.dart';
 
 // ------------------------------------------------------------------- Progress
@@ -192,6 +198,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
           ],
         ),
         ErrorLine(_error),
+        AdBanner(show: context.watch<Session>().showAds),
       ],
     );
   }
@@ -244,6 +251,14 @@ class _CoachScreenState extends State<CoachScreen> {
       final history = _messages.length > 20 ? _messages.sublist(_messages.length - 20) : _messages;
       final reply = await context.api.coach(history, isoDate(DateTime.now()));
       setState(() => _messages.add({'fromUser': false, 'text': reply}));
+      if (mounted) await context.session.refreshMembership();
+    } on ApiException catch (e) {
+      if (e.code == 'premium_required' && mounted) {
+        setState(() => _messages.removeLast());
+        await handleLimit(context, 'CoachMessage');
+      } else {
+        setState(() => _error = context.session.t('networkError'));
+      }
     } catch (_) {
       setState(() => _error = context.session.t('networkError'));
     } finally {
@@ -274,6 +289,7 @@ class _CoachScreenState extends State<CoachScreen> {
       title: context.t('tabCoach'),
       children: [
         Section(soft: true, children: [Text(context.t('coachIntro'))]),
+        if (allowanceText(context.watch<Session>(), 'CoachMessage', 'coachLeft') case final text?) Muted(text),
         for (final m in _messages)
           Align(
             alignment: m['fromUser'] == true ? Alignment.centerRight : Alignment.centerLeft,
@@ -399,6 +415,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: Text(context.t('fasting')),
             ),
             TextButton(onPressed: session.signOut, child: Text(context.t('signOut'))),
+          ],
+        ),
+        Section(
+          children: [
+            Label(context.t('membership')),
+            Text(context.watch<Session>().isPremium ? context.t('premiumActive') : context.t('planFree')),
+            FilledButton.tonal(
+              onPressed: () => openPaywall(context),
+              child: Text(context.watch<Session>().isPremium ? context.t('premium') : context.t('goPremium')),
+            ),
           ],
         ),
         Section(

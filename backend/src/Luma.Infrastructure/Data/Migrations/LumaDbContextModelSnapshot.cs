@@ -54,6 +54,26 @@ namespace Luma.Infrastructure.Data.Migrations
                     b.ToTable("activity_entries", "health");
                 });
 
+            modelBuilder.Entity("Luma.Infrastructure.Data.AiUsage", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Feature")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateOnly>("WeekStart")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Count")
+                        .HasColumnType("integer");
+
+                    b.HasKey("UserId", "Feature", "WeekStart");
+
+                    b.ToTable("ai_usage", "account");
+                });
+
             modelBuilder.Entity("Luma.Infrastructure.Data.Allergy", b =>
                 {
                     b.Property<Guid>("Id")
@@ -693,6 +713,79 @@ namespace Luma.Infrastructure.Data.Migrations
                     b.ToTable("meal_submissions", "health");
                 });
 
+            modelBuilder.Entity("Luma.Infrastructure.Data.Membership", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Environment")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTimeOffset?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("LastEventAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ProductId")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Store")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId")
+                        .IsUnique();
+
+                    b.ToTable("memberships", "account");
+                });
+
+            modelBuilder.Entity("Luma.Infrastructure.Data.MembershipEvent", b =>
+                {
+                    b.Property<string>("EventId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Environment")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("EventId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("membership_events", "account");
+                });
+
             modelBuilder.Entity("Luma.Infrastructure.Data.NutritionCalculationHistory", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1037,6 +1130,15 @@ namespace Luma.Infrastructure.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Luma.Infrastructure.Data.AiUsage", b =>
+                {
+                    b.HasOne("Luma.Infrastructure.Data.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Luma.Infrastructure.Data.Allergy", b =>
                 {
                     b.HasOne("Luma.Infrastructure.Data.UserProfile", null)
@@ -1170,6 +1272,23 @@ namespace Luma.Infrastructure.Data.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Luma.Infrastructure.Data.Membership", b =>
+                {
+                    b.HasOne("Luma.Infrastructure.Data.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Luma.Infrastructure.Data.MembershipEvent", b =>
+                {
+                    b.HasOne("Luma.Infrastructure.Data.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade);
                 });
 
             modelBuilder.Entity("Luma.Infrastructure.Data.NutritionCalculationHistory", b =>

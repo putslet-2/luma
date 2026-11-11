@@ -73,7 +73,7 @@ cd mobile && flutter analyze && flutter test
 `POST /api/meals` (the single save path; send `idempotencyKey`) · `GET /api/meals/daily` · `GET /api/meals/history` ·
 `PATCH|DELETE /api/meals/items/{id}` · `PUT /api/meals/days/{date}/complete` ·
 `POST|GET /api/weight-entries` · `POST /api/activity-entries` · `POST /api/wellbeing-entries` ·
-`GET /api/progress/weekly` · `GET /api/dashboard` · `GET /api/fasting` · `PUT|DELETE /api/fasting/plan` · `POST /api/fasting/start|end` · `POST /api/coach/messages` · `GET /api/me/export` · `DELETE /api/me`
+`GET /api/progress/weekly` · `GET /api/dashboard` · `GET /api/fasting` · `PUT|DELETE /api/fasting/plan` · `POST /api/fasting/start|end` · `GET /api/membership` · `POST /api/webhooks/revenuecat` · `POST /api/coach/messages` · `GET /api/me/export` · `DELETE /api/me`
 
 Send `Accept-Language: pt-BR` for Portuguese explanations.
 
@@ -96,6 +96,40 @@ Optional 12:12, 14:10 or 16:8 eating windows with a live timer on the Today scre
 safety rules exclude (under 18, pregnancy/breastfeeding, eating-disorder history, diabetes medication, low BMI…);
 re-checked after every profile change; fasts stop automatically after 24 h; ending early is always fine; calorie
 targets are unchanged. Details in the assumptions doc, section 9.
+
+## Membership (Premium) and ads
+
+| | Free | Premium |
+|---|---|---|
+| AI photo logging | 3 per week (resets Monday 00:00 UTC) | Unlimited |
+| AI Coach | 5 messages per week | Unlimited |
+| Ads | Small non-personalised banner on Today and Progress | None |
+| Everything else (food logging, meal descriptions, targets, weekly review, fasting, data export/deletion) | ✓ | ✓ |
+
+- Only successful AI results count toward the allowance. Limits return HTTP 402 `premium_required`; the app explains
+  when it resets and offers Premium.
+- Premium is decided **on the server** from RevenueCat webhooks (idempotent by event id, late/older events ignored,
+  cancellation keeps access until expiry, `EXPIRATION` ends it, `TRANSFER` moves it). The app only starts purchases.
+- Ads are never personalised (`nonPersonalizedAds`), family-safe (`G` rating), never shown during meal logging or on
+  safety screens, and never shown to people whose profile says automated targets aren't appropriate (e.g.
+  eating-disorder history). No health data is sent to the ad network.
+- Development: `POST /api/membership/test-activate?days=7` (or the "Activate test Premium" button) simulates Premium.
+  It is enabled only in `appsettings.Development.json`.
+
+### To go live (needs your accounts)
+
+1. **App Store Connect / Google Play Console**: create the subscription products (e.g. `luma_premium_monthly`, yearly).
+2. **RevenueCat**: create a project, add both apps and products, create an entitlement named **`premium`** attached to
+   them, and an offering. Copy the public SDK keys and pass them to the app build:
+   `--dart-define=REVENUECAT_APPLE_KEY=appl_… --dart-define=REVENUECAT_GOOGLE_KEY=goog_…`
+3. **RevenueCat webhook**: URL `https://<your-api>/api/webhooks/revenuecat`, with an Authorization header value you
+   invent (a long random string). Save the same value on the server:
+   `dotnet user-secrets set "RevenueCat:WebhookAuthorization" "Bearer <the value>"` (production: your secret store).
+4. **AdMob**: create the apps and banner units; replace the test app IDs in `android/app/src/main/AndroidManifest.xml`
+   and `ios/Runner/Info.plist`, and pass unit IDs with `--dart-define=ADMOB_BANNER_IOS=… --dart-define=ADMOB_BANNER_ANDROID=…`.
+   In AdMob **Blocking controls → Sensitive categories**, block weight loss, diet/supplements, dating, gambling, alcohol.
+5. **Store listings**: privacy labels (no tracking; ads non-personalised), subscription terms, and the restore button
+   (already in the paywall). iOS builds need CocoaPods installed.
 
 ## Not done yet / before production
 

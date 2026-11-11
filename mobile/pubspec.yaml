@@ -12,10 +12,12 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   flutter_secure_storage: ^11.2.0
+  google_mobile_ads: ^9.2.0
   http: ^1.6.0
   image_picker: ^1.2.4
   intl: ^0.20.3
   provider: ^6.1.5+1
+  purchases_flutter: ^11.0.1
   uuid: ^4.6.0
 
 dev_dependencies:

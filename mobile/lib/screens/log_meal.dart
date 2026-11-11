@@ -2,12 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../api/api.dart';
 import '../api/models.dart';
 import '../state/session.dart';
 import '../ui/widgets.dart';
+import 'paywall.dart';
 
 /// Entry point for logging a meal: search the database, describe it in words, or use a photo.
 /// Every path ends in [ConfirmMealScreen]; nothing is saved before the user confirms.
@@ -261,6 +264,35 @@ class _AiGateState extends State<_AiGate> {
 
 String aiError(Session s, Object e) => e is ApiException && e.code == 'ai_unavailable' ? s.t('aiUnavailable') : s.t('genericError');
 
+/// "2 of 3 free photo analyses left this week" for free members; nothing for Premium.
+String? allowanceText(Session s, String feature, String key) {
+  final list = (s.membership?['allowances'] as List?)?.cast<Map<String, dynamic>>() ?? const [];
+  final a = list.where((x) => x['feature'] == feature).firstOrNull;
+  if (a == null || a['limit'] == null) return null;
+  return s.t(key, {'n': a['remaining'], 'limit': a['limit']});
+}
+
+/// Explains the weekly limit and offers Premium. Returns true if the user upgraded.
+Future<bool> handleLimit(BuildContext context, String feature) async {
+  final s = context.session;
+  final list = (s.membership?['allowances'] as List?)?.cast<Map<String, dynamic>>() ?? const [];
+  final reset = list.where((x) => x['feature'] == feature).firstOrNull?['resetsOn'] as String?;
+  final date = reset == null ? '' : DateFormat.MMMd(s.language == 'pt-BR' ? 'pt_BR' : 'en').format(DateTime.parse(reset));
+  final go = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(s.t('premium')),
+      content: Text(s.t('limitReached', {'feature': s.t('feature_$feature'), 'date': date})),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(s.t('cancel'))),
+        FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(s.t('goPremium'))),
+      ],
+    ),
+  );
+  if (go != true || !context.mounted) return false;
+  return openPaywall(context);
+}
+
 class _DescribePanel extends StatefulWidget {
   const _DescribePanel({required this.onDraft});
   final ValueChanged<MealDraft> onDraft;
@@ -328,13 +360,22 @@ class _PhotoPanelState extends State<_PhotoPanel> {
     // Downscale on the device: smaller upload, and enough detail for recognition.
     final file = await ImagePicker().pickImage(source: source, maxWidth: 1600, maxHeight: 1600, imageQuality: 85);
     if (file == null || !mounted) return;
-    final api = context.api;
+    final session = context.session;
+    final api = session.api;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
       widget.onDraft(await api.analyzePhoto(await file.readAsBytes(), file.name));
+      await session.refreshMembership();
+    } on ApiException catch (e) {
+      if (e.code == 'premium_required' && mounted) {
+        setState(() => _busy = false);
+        await handleLimit(context, 'PhotoAnalysis');
+      } else {
+        setState(() => _error = aiError(context.session, e));
+      }
     } catch (e) {
       setState(() => _error = aiError(context.session, e));
     } finally {
@@ -348,6 +389,7 @@ class _PhotoPanelState extends State<_PhotoPanel> {
       children: [
         Muted(context.t('photoHelp')),
         Badge2(context.t('photoDisclaimer'), accent: true),
+        if (allowanceText(context.watch<Session>(), 'PhotoAnalysis', 'photosLeft') case final text?) Muted(text),
         if (_busy) ...[const LinearProgressIndicator(), Muted(context.t('analyzing'))],
         ErrorLine(_error),
         FilledButton.icon(onPressed: _busy ? null : () => _pick(ImageSource.camera), icon: const Icon(Icons.photo_camera), label: Text(context.t('takePhoto'))),

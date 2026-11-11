@@ -147,9 +147,10 @@ public class FoodSourceOrderTests(LumaApiFactory api)
         var fr = await c.GetFromJsonAsync<JsonElement>("/api/foods/search?q=mangue", Json);
         Assert.Equal("Mango, pulp, raw", fr[0].GetProperty("name").GetString());
 
-        // Nothing local for chicken → USDA fallback is queried.
-        await c.GetFromJsonAsync<JsonElement>("/api/foods/search?q=chicken", Json);
+        // Nothing local for kohlrabi (no other test uses it) → USDA fallback is queried.
+        var kohlrabi = await c.GetFromJsonAsync<JsonElement>("/api/foods/search?q=kohlrabi", Json);
         Assert.True(api.Foods.SearchCalls > before);
+        Assert.Equal("USDA FoodData Central", kohlrabi[0].GetProperty("source").GetString());
     }
 
     [Fact]

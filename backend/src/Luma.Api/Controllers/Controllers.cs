@@ -212,6 +212,35 @@ public sealed class CoachController(CoachService coach) : ControllerBase
     public Task<CoachResponse> Message(CoachRequest r, CancellationToken ct) => coach.ReplyAsync(User.UserId(), r, Request.Language(), ct);
 }
 
+[ApiController, Route("api/membership"), Authorize]
+public sealed class MembershipController(MembershipService membership) : ControllerBase
+{
+    /// <summary>Plan, weekly AI allowances and whether to show ads.</summary>
+    [HttpGet]
+    public Task<MembershipOverview> Get(CancellationToken ct) => membership.OverviewAsync(User.UserId(), ct);
+
+    /// <summary>Development only (Membership:AllowTestActivation): simulate Premium for N days, 0 to end it.</summary>
+    [HttpPost("test-activate")]
+    public async Task<IActionResult> TestActivate([FromQuery] int days = 7, CancellationToken ct = default)
+    {
+        await membership.TestActivateAsync(User.UserId(), days, ct);
+        return NoContent();
+    }
+}
+
+/// <summary>RevenueCat calls this when a subscription changes. Authenticated by a shared Authorization header.</summary>
+[ApiController, Route("api/webhooks/revenuecat"), AllowAnonymous]
+public sealed class RevenueCatWebhookController(MembershipService membership) : ControllerBase
+{
+    [HttpPost]
+    public async Task<IActionResult> Receive([FromBody] System.Text.Json.JsonElement body, CancellationToken ct)
+    {
+        if (!membership.IsAuthorized(Request.Headers.Authorization.FirstOrDefault())) return Unauthorized();
+        await membership.HandleRevenueCatAsync(body, ct);
+        return Ok();
+    }
+}
+
 [ApiController, Route("api/me"), Authorize]
 public sealed class PrivacyController(PrivacyService privacy) : ControllerBase
 {

@@ -269,6 +269,8 @@ public sealed class PrivacyService(LumaDbContext db, Luma.Infrastructure.Photos.
             wellbeingEntries = await db.WellbeingEntries.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct),
             weeklyReviews = await db.WeeklyReviews.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct),
             userFoods = await db.Foods.AsNoTracking().Include(f => f.Nutrients).Where(f => f.CreatedByUserId == userId).ToListAsync(ct),
+            membership = await db.Memberships.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == userId, ct),
+            aiUsage = await db.AiUsage.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct),
             fastingPlan = await db.FastingPlans.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == userId, ct),
             fastingSessions = await db.FastingSessions.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct),
             mealPhotos = await db.MealPhotos.AsNoTracking().Where(x => x.UserId == userId)

@@ -37,7 +37,8 @@ public sealed record CoachContext(
 public sealed record CoachFasting(string Protocol, int FastingHours, string EatingWindowStart, bool FastRunning, double? HoursIntoFast);
 
 public sealed class CoachService(
-    LumaDbContext db, ICoachModelClient model, NutritionTargetService targets, MealService meals, FastingService fasting, IAuditLog audit, TimeProvider clock)
+    LumaDbContext db, ICoachModelClient model, NutritionTargetService targets, MealService meals, FastingService fasting,
+    MembershipService membership, IAuditLog audit, TimeProvider clock)
 {
     public async Task<CoachResponse> ReplyAsync(Guid userId, CoachRequest request, string language, CancellationToken ct)
     {
@@ -45,11 +46,14 @@ public sealed class CoachService(
             throw new ApiException(403, "ai_coach_consent_required");
         if (!request.Messages[^1].FromUser)
             throw new ApiException(400, "last_message_must_be_from_user");
+        await membership.EnsureAllowedAsync(userId, Luma.Nutrition.Membership.MeteredFeature.CoachMessage, ct);
 
         var context = await BuildContextAsync(userId, request.Date ?? DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime), language, ct);
         var system = SystemPrompt(context);
         var reply = await model.ReplyAsync(system, request.Messages.Select(m => new CoachTurn(m.FromUser, m.Text)).ToList(), ct);
 
+        if (reply.Outcome == CoachOutcome.Answered)
+            await membership.RecordUseAsync(userId, Luma.Nutrition.Membership.MeteredFeature.CoachMessage, ct); // unanswered messages don't count
         audit.Record(userId, "coach.message");
         await db.SaveChangesAsync(ct);
 

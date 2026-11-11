@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
@@ -6,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import '../api/api.dart';
 import '../l10n/strings.dart';
+import '../services/billing.dart';
 
 enum SessionStatus { loading, signedOut, needsConsent, needsProfile, ready }
 
@@ -19,6 +21,39 @@ class Session extends ChangeNotifier {
   final Api api;
   final _storage = const FlutterSecureStorage();
   SessionStatus status = SessionStatus.loading;
+
+  /// Plan, weekly AI allowances and whether to show ads, as decided by the server.
+  Map<String, dynamic>? membership;
+  bool get isPremium => membership?['plan'] == 'Premium';
+  bool get showAds => membership?['showAds'] == true;
+
+  /// The Luma user ID, read from the sign-in token. Used to link store purchases to this account.
+  String? get userId {
+    final t = api.token;
+    if (t == null) return null;
+    try {
+      final payload = t.split('.')[1];
+      final json = jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(payload)))) as Map<String, dynamic>;
+      return json['sub'] as String?;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> refreshMembership() async {
+    try {
+      membership = (await api.get('/api/membership')) as Map<String, dynamic>;
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  /// Remaining free uses this week for a metered feature, or null when unlimited.
+  int? remaining(String feature) {
+    final list = (membership?['allowances'] as List?)?.cast<Map<String, dynamic>>() ?? const [];
+    final a = list.where((x) => x['feature'] == feature).firstOrNull;
+    return a?['remaining'] as int?;
+  }
+
   String language = ui.PlatformDispatcher.instance.locale.languageCode == 'pt' ? 'pt-BR' : 'en';
 
   String t(String key, [Map<String, Object> values = const {}]) {
@@ -45,6 +80,8 @@ class Session extends ChangeNotifier {
       if (consents['HealthDataProcessing'] != true) return _set(SessionStatus.needsConsent);
       await api.profile();
       _set(SessionStatus.ready);
+      if (userId case final id?) await Billing.logIn(id);
+      await refreshMembership();
     } on ApiException catch (e) {
       if (e.status == 404) {
         _set(SessionStatus.needsProfile);
@@ -66,6 +103,8 @@ class Session extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    await Billing.logOut();
+    membership = null;
     api.token = null;
     await _storage.delete(key: 'luma.token');
     _set(SessionStatus.signedOut);

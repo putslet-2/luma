@@ -32,6 +32,9 @@ public sealed class LumaDbContext(DbContextOptions<LumaDbContext> options, IData
     public DbSet<MealSubmission> MealSubmissions => Set<MealSubmission>();
     public DbSet<FastingPlan> FastingPlans => Set<FastingPlan>();
     public DbSet<FastingSession> FastingSessions => Set<FastingSession>();
+    public DbSet<Membership> Memberships => Set<Membership>();
+    public DbSet<MembershipEvent> MembershipEvents => Set<MembershipEvent>();
+    public DbSet<AiUsage> AiUsage => Set<AiUsage>();
     public DbSet<FoodNutrient> FoodNutrients => Set<FoodNutrient>();
     public DbSet<Meal> Meals => Set<Meal>();
     public DbSet<MealItem> MealItems => Set<MealItem>();
@@ -234,6 +237,35 @@ public sealed class LumaDbContext(DbContextOptions<LumaDbContext> options, IData
             // At most one running fast per user.
             e.HasIndex(x => x.UserId).IsUnique().HasFilter("\"EndedAt\" IS NULL").HasDatabaseName("IX_fasting_sessions_one_active");
             e.Property(x => x.EndReason).HasConversion<string>();
+            e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<Membership>(e =>
+        {
+            e.ToTable("memberships", "account");
+            e.HasIndex(x => x.UserId).IsUnique();
+            e.Property(x => x.ProductId).HasMaxLength(200);
+            e.Property(x => x.Store).HasMaxLength(40);
+            e.Property(x => x.Environment).HasMaxLength(20);
+            e.Property(x => x.Source).HasMaxLength(20);
+            e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<MembershipEvent>(e =>
+        {
+            e.ToTable("membership_events", "account");
+            e.HasKey(x => x.EventId);
+            e.Property(x => x.EventId).HasMaxLength(100);
+            e.Property(x => x.Type).HasMaxLength(60);
+            e.Property(x => x.Environment).HasMaxLength(20);
+            e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<AiUsage>(e =>
+        {
+            e.ToTable("ai_usage", "account");
+            e.HasKey(x => new { x.UserId, x.Feature, x.WeekStart });
+            e.Property(x => x.Feature).HasConversion<string>().HasMaxLength(30);
             e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 

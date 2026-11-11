@@ -63,6 +63,7 @@ public sealed class MealLoggingService(
     IPhotoStore photos,
     IOptions<PhotoOptions> photoOptions,
     FoodLoggingRules rules,
+    MembershipService membership,
     IAuditLog audit,
     TimeProvider clock)
 {
@@ -79,6 +80,7 @@ public sealed class MealLoggingService(
     public async Task<MealDraftResponse> AnalyzePhotoAsync(Guid userId, IFormFile file, string language, CancellationToken ct)
     {
         await RequireAiConsentAsync(userId);
+        await membership.EnsureAllowedAsync(userId, Luma.Nutrition.Membership.MeteredFeature.PhotoAnalysis, ct);
         var o = photoOptions.Value;
         if (file.Length == 0) throw new ApiException(400, "empty_file");
         if (file.Length > o.MaximumBytes) throw new ApiException(413, "photo_too_large");
@@ -118,6 +120,7 @@ public sealed class MealLoggingService(
 
         var result = await ai.AnalyzePhotoAsync(bytes, mediaType, language, ct);
         var meal = Unwrap(result);
+        await membership.RecordUseAsync(userId, Luma.Nutrition.Membership.MeteredFeature.PhotoAnalysis, ct); // only successful analyses count
         photo.AnalysisJson = Json.Serialize(meal);
         await db.SaveChangesAsync(ct);
         return await BuildDraftAsync(userId, meal, EntryMethod.Photo, photo.Id, language, ct);

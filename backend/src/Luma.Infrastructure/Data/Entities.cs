@@ -1,6 +1,7 @@
 using Luma.Nutrition;
 using Luma.Nutrition.FoodLogging;
 using Luma.Nutrition.Fasting;
+using Luma.Nutrition.Membership;
 
 namespace Luma.Infrastructure.Data;
 
@@ -317,6 +318,41 @@ public sealed class FastingSession : Entity
     public int TargetHours { get; set; }
     public DateTimeOffset? EndedAt { get; set; }
     public FastEndReason? EndReason { get; set; }
+}
+
+/// <summary>Premium access, kept in sync from RevenueCat webhooks. Premium while ExpiresAt is in the future.</summary>
+public sealed class Membership : Entity
+{
+    public Guid UserId { get; set; }
+    public DateTimeOffset? ExpiresAt { get; set; }
+    public string? ProductId { get; set; }
+    public string? Store { get; set; }
+    public string? Environment { get; set; }
+
+    /// <summary>"RevenueCat" or "Test" (development only).</summary>
+    public required string Source { get; set; }
+
+    /// <summary>Timestamp of the newest event applied; older events arriving late are ignored.</summary>
+    public DateTimeOffset? LastEventAt { get; set; }
+}
+
+/// <summary>RevenueCat webhook events already processed (delivery is at-least-once).</summary>
+public sealed class MembershipEvent
+{
+    public required string EventId { get; set; }
+    public Guid? UserId { get; set; }
+    public required string Type { get; set; }
+    public string? Environment { get; set; }
+    public DateTimeOffset ReceivedAt { get; set; }
+}
+
+/// <summary>How many times a metered AI feature was used in a given week (week starts Monday UTC).</summary>
+public sealed class AiUsage
+{
+    public Guid UserId { get; set; }
+    public MeteredFeature Feature { get; set; }
+    public DateOnly WeekStart { get; set; }
+    public int Count { get; set; }
 }
 
 public sealed class DiaryDayStatus : Entity

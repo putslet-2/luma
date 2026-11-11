@@ -26,6 +26,10 @@ builder.Services.Configure<AnthropicOptions>(config.GetSection("Anthropic"));
 builder.Services.Configure<NutritionRuleSet>(config.GetSection("NutritionRules"));
 builder.Services.Configure<WeeklyReviewRules>(config.GetSection("WeeklyReviewRules"));
 builder.Services.Configure<FoodLoggingRules>(config.GetSection("FoodLogging"));
+builder.Services.Configure<Luma.Nutrition.Membership.MembershipRules>(config.GetSection("MembershipRules"));
+builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<Luma.Nutrition.Membership.MembershipRules>>().Value);
+builder.Services.Configure<RevenueCatOptions>(config.GetSection("RevenueCat"));
+builder.Services.Configure<MembershipOptions>(config.GetSection("Membership"));
 builder.Services.Configure<Luma.Nutrition.Fasting.FastingRules>(config.GetSection("FastingRules"));
 builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<Luma.Nutrition.Fasting.FastingRules>>().Value);
 builder.Services.Configure<PhotoOptions>(config.GetSection("Photos"));
@@ -76,6 +80,7 @@ builder.Services.AddScoped<CoachService>();
 builder.Services.AddScoped<PrivacyService>();
 builder.Services.AddScoped<MealLoggingService>();
 builder.Services.AddScoped<FastingService>();
+builder.Services.AddScoped<MembershipService>();
 builder.Services.AddScoped<PhotoRetention>();
 if (config.GetValue("Photos:RunRetentionWorker", true)) builder.Services.AddHostedService<PhotoRetentionWorker>();
 
