@@ -7,6 +7,7 @@
 | `backend/src/Luma.Infrastructure` | Entities, `LumaDbContext` (schemas `account` / `health` / `nutrition`, encrypted columns), USDA client (search, portions, barcode), Claude coach + meal-understanding clients, encrypted photo store |
 | `backend/src/Luma.Api` | Controllers (thin), application services, JWT auth, consent policy, rate limits, GDPR export/delete |
 | `backend/docs/nutrition-calculation-assumptions.md` | Every formula, threshold and assumption |
+| `backend/data/food-datasets/` | Official Ciqual (France) and TACO (Brazil) tables, imported at startup; licences in its README |
 | `mobile/` | Flutter app (iOS, Android, web), English + Português |
 
 > The nutrition rule set is **not clinically reviewed**. See the assumptions doc before any real-user launch.
@@ -29,7 +30,8 @@ pg_ctl -D ~/.local/share/luma-pgdata -o "-c listen_addresses=localhost -p 5432" 
 
 ### Secrets (never in source; stored with `dotnet user-secrets`)
 
-Already set for development: `Auth:SigningKey` (random) and `Usda:ApiKey` = `DEMO_KEY` (low rate limit).
+Already set for development: `Auth:SigningKey` (random), `Usda:ApiKey` = `DEMO_KEY` (low rate limit; USDA is only a fallback now) and your `Anthropic:ApiKey`.
+Open Food Facts needs no key.
 
 ```bash
 cd backend/src/Luma.Api
@@ -79,10 +81,13 @@ Send `Accept-Language: pt-BR` for Portuguese explanations.
 
 Search, describe or photograph a meal → review every item (food, portion, database nutrition, source, estimate
 badges) → edit, swap or delete → save once. The AI only names foods and amounts; it has no field for nutrition
-values. Every value comes from USDA FoodData Central or the user's own foods, and is labelled with its source.
-Photo portions are shown as estimates with a likely range and confidence. Photos are checked by their bytes
-(JPEG/PNG/WebP, max 5 MB), encrypted on disk under a random name, deleted as soon as the meal is saved, and
-otherwise purged after 24 hours. Saves carry a client-generated idempotency key, so retries and double taps
+values. Nutrition comes from **Ciqual** (France/Europe) and **TACO** (Brazil) first, **Open Food Facts** for packaged
+products and barcodes in Europe and Brazil (labelled community data), and **USDA** only as a fallback — every item
+shows its source.
+Photo portions are shown as estimates with a likely range and confidence, and foods on other plates are flagged.
+Photos are checked by their bytes (JPEG/PNG/WebP, max 5 MB), stripped of hidden metadata (EXIF GPS location,
+device, time; XMP; IPTC; comments) before they are stored or sent to the AI, encrypted on disk under a random
+name, deleted as soon as the meal is saved, and otherwise purged after 24 hours. Saves carry a client-generated idempotency key, so retries and double taps
 store the meal once.
 
 ## Not done yet / before production

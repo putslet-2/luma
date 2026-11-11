@@ -90,6 +90,17 @@ public class ParsedMealValidatorTests
         Assert.Contains("too_many_items", r.Issues);
     }
 
+    [Theory]
+    [InlineData("slice", 70.0, 70.0)]     // household measure: estimate kept
+    [InlineData("g", 70.0, null)]         // grams given: no estimate needed
+    [InlineData("slice", -5.0, null)]     // nonsense estimate dropped
+    [InlineData("slice", 5000.0, null)]   // implausible estimate dropped
+    public void EstimatedGrams_OnlyForPortions(string unit, double estimate, double? expected)
+    {
+        var item = new ParsedMealItem { Name = "bread", Quantity = 2, Unit = unit, EstimatedGrams = estimate };
+        Assert.Equal(expected, Assert.Single(ParsedMealValidator.Validate(new ParsedMeal { Items = [item] }, Rules).Items).EstimatedGrams);
+    }
+
     [Fact]
     public void PhotoRange_IsKeptWhenConsistent()
     {
@@ -200,6 +211,44 @@ public class FoodMatcherTests
         Assert.Equal("Rice, white, cooked, NS as to fat", best.Name);
     }
 
+    [Theory] // live findings with Ciqual: short wrong names used to win
+    [InlineData("butter", "Butter, 82% fat, unsalted", "Cocoa butter")]
+    [InlineData("banana", "Banana, pulp, raw", "Banana nectar")]
+    [InlineData("bread, wholemeal", "Bread, wholemeal or integral flour", "Sandwich, club, wholemeal bread, ham, prepacked")]
+    [InlineData("chicken breast, without skin, grilled", "Chicken, breast, without skin, grilled", "Chicken, heart, grilled")]
+    public void Rank_PrefersFoodsNamedAfterTheItem(string query, string right, string wrong) =>
+        Assert.True(FoodMatcher.Rank(query, right, null, "Ciqual", false) > FoodMatcher.Rank(query, wrong, null, "Ciqual", false),
+            $"{right}: {FoodMatcher.Rank(query, right, null, "Ciqual", false)} vs {wrong}: {FoodMatcher.Rank(query, wrong, null, "Ciqual", false)}");
+
+    // Live photo findings (real meal photos, Claude + Ciqual/TACO): each "wrong" food used to win.
+    public static TheoryData<string, string, string, string> PhotoCases => new()
+    {
+        { "tomate, cru", "Tomate, com semente, cru", "Tomate, purê", "TACO" },
+        { "carrot, grated", "Carrot, raw", "Grated carrot salad, with sauce, prepacked", "Ciqual" },
+        { "linguiça, defumada, cozida", "Linguiça, porco, grelhada", "Lingüiça, frango, crua", "TACO" },
+        { "carne de porco, cozida", "Porco, lombo, assado", "Carne, bovina, seca, cozida", "TACO" },
+        { "frango, peito, grelhado", "Frango, peito, sem pele, grelhado", "Frango, filé, à milanesa", "TACO" },
+        { "pork, salted, stewed", "Pork, shoulder, cooked", "Salt-cured pork belly with lentils, prepacked", "Ciqual" },
+        { "couve, refogada", "Couve, manteiga, refogada", "Couve, manteiga, crua", "TACO" },
+    };
+
+    [Theory]
+    [MemberData(nameof(PhotoCases))]
+    public void Rank_LivePhotoCases(string query, string right, string wrong, string type) =>
+        Assert.True(FoodMatcher.Rank(query, right, null, type, false) > FoodMatcher.Rank(query, wrong, null, type, false),
+            $"{right}: {FoodMatcher.Rank(query, right, null, type, false):0.###} vs {wrong}: {FoodMatcher.Rank(query, wrong, null, type, false):0.###}");
+
+    [Fact] // the wrong animal must not even count as a match
+    public void GenericNouns_DoNotMatch() =>
+        Assert.True(FoodMatcher.Score("carne de porco cozida", "Carne, bovina, seca, cozida") < 0.6);
+
+    [Theory]
+    [InlineData("carne seca cozida", "Carne, bovina, seca, cozida")]   // still found when the modifier is the identity
+    [InlineData("feijão preto cozido", "Feijao, preto, cozida")]        // accents and gender endings
+    [InlineData("tomato", "Tomate, cru")]                                 // tomato/tomate
+    [InlineData("riz blanc cuit", "Riz blanc, cuit, sans sel ajouté")]
+    public void Normalisation_Matches(string query, string food) => Assert.Equal(1.0, FoodMatcher.Score(query, food));
+
     [Fact]
     public void Rank_BrandedIsLastWithoutBrand()
     {
@@ -217,8 +266,8 @@ public class FoodMatcherTests
     }
 
     [Fact]
-    public void SearchTerms_DropPunctuation() =>
-        Assert.Equal(["banana", "raw"], FoodMatcher.SearchTerms("banana, raw."));
+    public void SearchTerms_DropPunctuation_KeepAccents() =>
+        Assert.Equal(["feijão", "preto"], FoodMatcher.SearchTerms("feijão, preto."));
 
     [Fact]
     public void Brand_CountsTowardsMatch() =>

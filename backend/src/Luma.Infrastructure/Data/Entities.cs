@@ -128,16 +128,34 @@ public sealed class FoodSource : Entity
     public string? Url { get; set; }
     public bool IsVerified { get; set; }
     public string? Attribution { get; set; }
+
+    /// <summary>For imported datasets: the version currently loaded (e.g. "2025-11-03").</summary>
+    public string? DatasetVersion { get; set; }
 }
 
 public static class FoodSources
 {
     public const string UsdaCode = "usda-fdc";
     public const string UserCode = "user";
+    public const string CiqualCode = "ciqual";
+    public const string TacoCode = "taco";
+    public const string OpenFoodFactsCode = "openfoodfacts";
     public static readonly Guid UsdaId = Guid.Parse("0193a000-0000-7000-8000-000000000001");
     public static readonly Guid UserId = Guid.Parse("0193a000-0000-7000-8000-000000000002");
+    public static readonly Guid CiqualId = Guid.Parse("0193a000-0000-7000-8000-000000000003");
+    public static readonly Guid TacoId = Guid.Parse("0193a000-0000-7000-8000-000000000004");
+    public static readonly Guid OpenFoodFactsId = Guid.Parse("0193a000-0000-7000-8000-000000000005");
     public const string UsdaName = "USDA FoodData Central";
     public const string UserName = "User-entered";
+    public const string CiqualName = "Ciqual (ANSES, France)";
+    public const string TacoName = "TACO (NEPA/UNICAMP, Brasil)";
+    public const string OpenFoodFactsName = "Open Food Facts";
+
+    public static Guid IdFor(string code) => code switch
+    {
+        UsdaCode => UsdaId, UserCode => UserId, CiqualCode => CiqualId, TacoCode => TacoId, OpenFoodFactsCode => OpenFoodFactsId,
+        _ => throw new ArgumentOutOfRangeException(nameof(code), code, "Unknown food source."),
+    };
 }
 
 public sealed class Food : Entity
@@ -147,6 +165,9 @@ public sealed class Food : Entity
     public required string SourceFoodId { get; set; }
     public string? SourceDataType { get; set; }
     public required string Name { get; set; }
+
+    /// <summary>The name in the source's other language (Ciqual: French; Open Food Facts: local product name).</summary>
+    public string? AlternateName { get; set; }
     public string? Brand { get; set; }
 
     /// <summary>Nutrient amounts are per 100 of this unit (g, or ml for drinks labelled per 100 ml).</summary>

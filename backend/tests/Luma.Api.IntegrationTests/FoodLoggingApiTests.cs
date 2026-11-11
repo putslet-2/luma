@@ -12,7 +12,7 @@ namespace Luma.Api.IntegrationTests;
 [Collection(ApiCollection.Name)]
 public class FoodLoggingApiTests(LumaApiFactory api)
 {
-    private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 1, 2, 3, 4, 5, 6, 7, 8];
+    private static readonly byte[] Png = TestImages.Png(withMetadata: false);
 
     private async Task<HttpClient> User(bool ai = true)
     {
@@ -62,7 +62,7 @@ public class FoodLoggingApiTests(LumaApiFactory api)
         Assert.Equal(130, rice.GetProperty("nutrition").GetProperty("calories").GetDouble()); // from the database, 130 kcal/100 g
         Assert.Equal("Boiled", rice.GetProperty("cookingMethod").GetString());
         Assert.Equal(344, draft.GetProperty("estimatedTotals").GetProperty("calories").GetDouble()); // 130 + 198 + 16
-        Assert.Contains(draft.GetProperty("notices").EnumerateArray(), n => n.GetString()!.Contains("USDA"));
+        Assert.Contains(draft.GetProperty("notices").EnumerateArray(), n => n.GetString()!.Contains("Ciqual"));
 
         // Nothing saved yet.
         var before = await c.GetFromJsonAsync<JsonElement>($"/api/dashboard?date={api.Clock.Today:yyyy-MM-dd}", Json);
@@ -205,7 +205,11 @@ public class FoodLoggingApiTests(LumaApiFactory api)
         var draft = await Body(res);
 
         Assert.Equal("Photo", draft.GetProperty("source").GetString());
-        var item = Assert.Single(draft.GetProperty("items").EnumerateArray());
+        var items = draft.GetProperty("items").EnumerateArray().ToList();
+        var side = items.Single(i => i.GetProperty("separateDish").GetBoolean());
+        Assert.Equal("rice, white, cooked", side.GetProperty("detectedName").GetString());
+        Assert.Contains(draft.GetProperty("notices").EnumerateArray(), n => n.GetString()!.Contains("another plate"));
+        var item = items.Single(i => !i.GetProperty("separateDish").GetBoolean());
         Assert.True(item.GetProperty("isEstimate").GetBoolean());
         Assert.Equal("Medium", item.GetProperty("confidence").GetString());
         Assert.Equal(90, item.GetProperty("quantityMin").GetDouble());
@@ -237,6 +241,25 @@ public class FoodLoggingApiTests(LumaApiFactory api)
         Assert.Equal("Photo", savedItem.GetProperty("entryMethod").GetString());
     }
 
+    [Fact] // privacy: GPS/device metadata never reaches storage or the AI
+    public async Task Photo_MetadataIsStripped_BeforeStorageAndAi()
+    {
+        var c = await User();
+        using var form = PhotoForm(TestImages.Jpeg(withMetadata: true), "image/jpeg");
+        var draft = await Body(await c.PostAsync("/api/meals/analyze-photo", form));
+
+        Assert.False(TestImages.Contains(api.Ai.LastImage!, "GPSLatitude"));
+        Assert.True(TestImages.Contains(api.Ai.LastImage!, "PIXELDATA"));
+
+        var photoId = draft.GetProperty("photoId").GetGuid();
+        string key;
+        await using (var db = api.CreateDbContext()) key = (await db.MealPhotos.SingleAsync(p => p.Id == photoId)).StorageKey!;
+        using var scope = api.Services.CreateScope();
+        var stored = await scope.ServiceProvider.GetRequiredService<Luma.Infrastructure.Photos.IPhotoStore>().ReadAsync(key, default);
+        Assert.False(TestImages.Contains(stored!, "GPSLatitude"));
+        Assert.Equal(TestImages.Jpeg(withMetadata: false), stored);
+    }
+
     [Fact]
     public async Task Photo_RejectsNonImagesAndLargeFiles()
     {
@@ -246,6 +269,8 @@ public class FoodLoggingApiTests(LumaApiFactory api)
 
         var big = new byte[5 * 1024 * 1024 + 1];
         Png.CopyTo(big, 0);
+        using var corrupt = PhotoForm(Png[..30]); // looks like a PNG but is truncated
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, (await c.PostAsync("/api/meals/analyze-photo", corrupt)).StatusCode);
         using var tooBig = PhotoForm(big);
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await c.PostAsync("/api/meals/analyze-photo", tooBig)).StatusCode);
     }

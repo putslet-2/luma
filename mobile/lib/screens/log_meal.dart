@@ -199,11 +199,22 @@ class _FoodSearchPanelState extends State<FoodSearchPanel> {
   );
 }
 
+/// Shows where a food's values come from. Official tables are "verified"; Open Food Facts is community data.
 class SourceBadge extends StatelessWidget {
   const SourceBadge({super.key, required this.food});
   final Food food;
+
   @override
-  Widget build(BuildContext context) => Badge2(food.isVerified ? context.t('verified') : context.t('yourFood'), accent: !food.isVerified);
+  Widget build(BuildContext context) {
+    final label = switch (food.sourceCode) {
+      'ciqual' => 'Ciqual',
+      'taco' => 'TACO',
+      'usda-fdc' => 'USDA',
+      'openfoodfacts' => context.t('communityData'),
+      _ => context.t('yourFood'),
+    };
+    return Badge2(label, accent: !food.isVerified);
+  }
 }
 
 // ------------------------------------------------------------------- Describe
@@ -554,6 +565,7 @@ class _DraftItemCardState extends State<_DraftItemCard> {
                     children: [
                       if (food != null) SourceBadge(food: food),
                       if (item.isEstimate) Badge2(context.t('estimatedPortion'), accent: true),
+                      if (item.separateDish) Badge2(context.t('separateDish'), accent: true),
                       if (item.isEstimate && item.confidence != null) Badge2(context.t('confidence_${item.confidence}'), accent: true),
                     ],
                   ),

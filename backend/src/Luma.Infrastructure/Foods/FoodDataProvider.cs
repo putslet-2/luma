@@ -12,12 +12,18 @@ public sealed record ExternalPortion(string Description, double AmountInBaseUnit
 public sealed record ExternalFood(
     string SourceCode, string SourceFoodId, string? DataType, string Name, string? Brand, BaseUnit BaseUnit, string? Barcode,
     double? ServingSize, string? ServingDescription, IReadOnlyDictionary<NutrientKind, double> NutrientsPer100,
-    IReadOnlyList<ExternalPortion> Portions);
+    IReadOnlyList<ExternalPortion> Portions)
+{
+    public string? AlternateName { get; init; }
+}
 
 /// <summary>A reliable, identifiable nutrition database. Mocked in tests.</summary>
 public interface IFoodDataProvider
 {
     string SourceCode { get; }
+
+    /// <summary>Fallback sources are only queried when nothing else matched well.</summary>
+    bool IsFallback => false;
     Task<IReadOnlyList<ExternalFood>> SearchAsync(string query, int pageSize, CancellationToken ct);
 
     /// <summary>Standard portions (e.g. "1 cup, sliced = 150 g"). Empty when the source has none.</summary>
@@ -47,6 +53,9 @@ public sealed class UsdaOptions
 public sealed class UsdaFoodDataCentralClient(HttpClient http, IOptions<UsdaOptions> options, ILogger<UsdaFoodDataCentralClient> log) : IFoodDataProvider
 {
     public string SourceCode => FoodSources.UsdaCode;
+
+    /// <summary>USDA is a US database; Luma uses it only when European and Brazilian sources have no match.</summary>
+    public bool IsFallback => true;
 
     private string Key => Uri.EscapeDataString(options.Value.ApiKey);
     private bool Configured

@@ -12,7 +12,7 @@ public sealed record NutrientsPer100g(double? EnergyKcal, double? Protein, doubl
 public sealed record PortionResponse(Guid Id, string Description, double AmountInBaseUnit);
 
 public sealed record FoodResponse(
-    Guid Id, string Name, string? Brand, string Source, string SourceCode, bool IsVerifiedSource, string? Attribution,
+    Guid Id, string Name, string? AlternateName, string? Brand, string Source, string SourceCode, bool IsVerifiedSource, string? Attribution,
     BaseUnit BaseUnit, string? Barcode, double? ServingSizeGrams, string? ServingDescription,
     NutrientsPer100g Per100g, IReadOnlyList<PortionResponse> Portions);
 
@@ -108,54 +108,79 @@ public sealed record DailyMealsResponse(DateOnly Date, IReadOnlyList<MealRespons
 public sealed record DailySummary(DateOnly Date, NutritionTotals Totals, int MealsLogged, bool MarkedComplete);
 
 /// <summary>Food database access: search, details with portions, barcode, user foods. Never uses AI.</summary>
-public sealed class FoodService(LumaDbContext db, IFoodDataProvider provider, TimeProvider clock, ILogger<FoodService> log)
+public sealed class FoodService(LumaDbContext db, IEnumerable<IFoodDataProvider> providers, TimeProvider clock, ILogger<FoodService> log)
 {
     /// <summary>True when the external database couldn't be reached during this request (e.g. rate limited).</summary>
     public bool ExternalSourceUnavailable { get; private set; }
 
     private IQueryable<Food> Foods => db.Foods.Include(f => f.Source).Include(f => f.Nutrients).Include(f => f.Portions);
 
-    /// <summary>Searches name and brand. Queries the external database unless <paramref name="cacheOnlyIfGoodMatch"/>
-    /// and the local cache already has a close match (saves external quota for AI-parsed items).</summary>
+    /// <summary>
+    /// Searches name, alternate-language name and brand. Order: local verified datasets (Ciqual, TACO) and the
+    /// user's own foods, then Open Food Facts (packaged products, Europe/Brazil), then USDA only as a fallback
+    /// when nothing matched well. With <paramref name="cacheOnlyIfGoodMatch"/>, external sources are skipped
+    /// when a close local match already exists (keeps AI parsing fast and within external rate limits).
+    /// </summary>
     public async Task<IReadOnlyList<Food>> SearchFoodsAsync(Guid userId, string query, CancellationToken ct, bool cacheOnlyIfGoodMatch = false)
     {
         query = query.Trim();
         if (query.Length < 2) return [];
 
         var cached = await SearchCacheAsync(userId, query, ct);
-        if (!(cacheOnlyIfGoodMatch && cached.Any(f => FoodMatcher.Score(query, f.Name, f.Brand) >= 0.99)))
+        double Best() => cached.Count == 0 ? 0 : cached.Max(f => Match(query, f));
+        var goodLocal = cached.Any(f => (f.Source?.IsVerified == true || f.CreatedByUserId == userId) && Match(query, f) >= 0.99);
+
+        if (!(cacheOnlyIfGoodMatch && goodLocal))
         {
-            try
+            foreach (var provider in providers)
             {
-                foreach (var ext in await provider.SearchAsync(query, 25, ct)) await UpsertAsync(ext, ct);
-                await db.SaveChangesAsync(ct);
-                cached = await SearchCacheAsync(userId, query, ct);
-            }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
-            {
-                ExternalSourceUnavailable = true;
-                log.LogWarning(ex, "Food database unavailable; returning cached results.");
+                if (provider.IsFallback && Best() >= 0.6) continue;
+                try
+                {
+                    foreach (var ext in await provider.SearchAsync(query, 25, ct)) await UpsertAsync(ext, ct);
+                    await db.SaveChangesAsync(ct);
+                    cached = await SearchCacheAsync(userId, query, ct);
+                }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+                {
+                    ExternalSourceUnavailable = true;
+                    log.LogWarning(ex, "Food source {Source} unavailable; continuing with other sources.", provider.SourceCode);
+                }
             }
         }
 
         return cached.OrderByDescending(f => f.CreatedByUserId == userId)
-            .ThenByDescending(f => FoodMatcher.Score(query, f.Name, f.Brand)).ThenBy(f => f.Name.Length).Take(30).ToList();
+            .ThenByDescending(f => Match(query, f)).ThenByDescending(f => f.Source?.IsVerified == true).ThenBy(f => f.Name.Length).Take(30).ToList();
     }
+
+    /// <summary>Best token match on the food's name or its alternate-language name.</summary>
+    public static double Match(string query, Food f) =>
+        Math.Max(FoodMatcher.Score(query, f.Name, f.Brand), f.AlternateName is { } alt ? FoodMatcher.Score(query, alt, f.Brand) : 0);
 
     public async Task<IReadOnlyList<FoodResponse>> SearchAsync(Guid userId, string query, CancellationToken ct) =>
         (await SearchFoodsAsync(userId, query, ct)).Select(ToResponse).ToList();
 
+    /// <summary>
+    /// Local candidates: foods containing the query's main word (its first term) in the name, alternate-language
+    /// name or brand. Requiring every word would miss table names that phrase things differently
+    /// ("arroz branco" vs TACO's "Arroz, tipo 1, cozido"); the matcher ranks the candidates afterwards.
+    /// Foods containing all the words are taken first so they are never crowded out.
+    /// </summary>
     private async Task<List<Food>> SearchCacheAsync(Guid userId, string query, CancellationToken ct)
     {
-        // Same tokenisation as the matcher: punctuation such as "banana," must not end up in the pattern.
         var words = FoodMatcher.SearchTerms(query).Select(w => "%" + w.Replace("%", "").Replace("_", "") + "%").Take(5).ToList();
-        var q = Foods.AsNoTracking().Where(f => f.CreatedByUserId == null || f.CreatedByUserId == userId);
-        foreach (var w in words)
-        {
-            q = q.Where(f => EF.Functions.ILike(f.Name, w) || (f.Brand != null && EF.Functions.ILike(f.Brand, w)));
-        }
+        if (words.Count == 0) return [];
+        var visible = Foods.AsNoTracking().Where(f => f.CreatedByUserId == null || f.CreatedByUserId == userId);
 
-        return await q.Take(100).ToListAsync(ct);
+        IQueryable<Food> Containing(IQueryable<Food> q, string w) =>
+            q.Where(f => EF.Functions.ILike(f.Name, w) || (f.AlternateName != null && EF.Functions.ILike(f.AlternateName, w))
+                         || (f.Brand != null && EF.Functions.ILike(f.Brand, w)));
+
+        var all = visible;
+        foreach (var w in words) all = Containing(all, w);
+        var strict = await all.Take(150).ToListAsync(ct);
+        var broad = await Containing(visible, words[0]).Take(300).ToListAsync(ct);
+        return strict.Concat(broad).DistinctBy(f => f.Id).ToList();
     }
 
     /// <summary>Food with its standard portions, fetched from the source the first time.</summary>
@@ -163,7 +188,7 @@ public sealed class FoodService(LumaDbContext db, IFoodDataProvider provider, Ti
     {
         var food = await Foods.SingleOrDefaultAsync(f => f.Id == foodId && (f.CreatedByUserId == null || f.CreatedByUserId == userId), ct)
                    ?? throw new ApiException(404, "food_not_found");
-        if (food.PortionsRetrievedAt is null && food.Source?.Code == provider.SourceCode)
+        if (food.PortionsRetrievedAt is null && providers.FirstOrDefault(p => p.SourceCode == food.Source?.Code) is { } provider)
         {
             try
             {
@@ -194,7 +219,22 @@ public sealed class FoodService(LumaDbContext db, IFoodDataProvider provider, Ti
         var cached = (await Foods.Where(f => f.Barcode != null && f.Barcode.EndsWith(significant)).ToListAsync(ct))
             .FirstOrDefault(f => f.Barcode!.TrimStart('0') == significant);
         if (cached is not null) return ToResponse(cached);
-        var ext = await provider.LookupBarcodeAsync(digits, ct);
+        ExternalFood? ext = null;
+        foreach (var provider in providers.OrderBy(p => p.IsFallback))
+        {
+            try
+            {
+                ext = await provider.LookupBarcodeAsync(digits, ct);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+            {
+                ExternalSourceUnavailable = true;
+                log.LogWarning(ex, "Barcode lookup failed at {Source}.", provider.SourceCode);
+            }
+
+            if (ext is not null) break;
+        }
+
         if (ext is null) return null;
         var food = await UpsertAsync(ext, ct);
         await db.SaveChangesAsync(ct);
@@ -232,8 +272,7 @@ public sealed class FoodService(LumaDbContext db, IFoodDataProvider provider, Ti
 
     private async Task<Food> UpsertAsync(ExternalFood ext, CancellationToken ct)
     {
-        var sourceId = ext.SourceCode == FoodSources.UsdaCode ? FoodSources.UsdaId
-            : await db.FoodSources.Where(s => s.Code == ext.SourceCode).Select(s => s.Id).SingleAsync(ct);
+        var sourceId = FoodSources.IdFor(ext.SourceCode);
         var food = db.Foods.Local.SingleOrDefault(f => f.FoodSourceId == sourceId && f.SourceFoodId == ext.SourceFoodId)
                    ?? await db.Foods.Include(f => f.Nutrients).Include(f => f.Portions)
                        .SingleOrDefaultAsync(f => f.FoodSourceId == sourceId && f.SourceFoodId == ext.SourceFoodId, ct);
@@ -243,8 +282,9 @@ public sealed class FoodService(LumaDbContext db, IFoodDataProvider provider, Ti
             db.Foods.Add(food);
         }
 
-        food.Name = ext.Name;
-        food.Brand = ext.Brand;
+        food.Name = ext.Name.Length <= 300 ? ext.Name : ext.Name[..300];
+        food.AlternateName = ext.AlternateName is { } alt ? (alt.Length <= 300 ? alt : alt[..300]) : null;
+        food.Brand = ext.Brand is { } b && b.Length > 200 ? b[..200] : ext.Brand;
         food.SourceDataType = ext.DataType;
         food.BaseUnit = ext.BaseUnit;
         food.Barcode = ext.Barcode;
@@ -270,7 +310,7 @@ public sealed class FoodService(LumaDbContext db, IFoodDataProvider provider, Ti
     public static double? Nutrient(Food f, NutrientKind k) => f.Nutrients.SingleOrDefault(n => n.Nutrient == k)?.AmountPer100g;
 
     public static FoodResponse ToResponse(Food f) => new(
-        f.Id, f.Name, f.Brand, f.Source?.Name ?? "", f.Source?.Code ?? "", f.Source?.IsVerified == true, f.Source?.Attribution,
+        f.Id, f.Name, f.AlternateName, f.Brand, f.Source?.Name ?? "", f.Source?.Code ?? "", f.Source?.IsVerified == true, f.Source?.Attribution,
         f.BaseUnit, f.Barcode, f.ServingSizeGrams, f.ServingDescription,
         new NutrientsPer100g(Nutrient(f, NutrientKind.EnergyKcal), Nutrient(f, NutrientKind.Protein), Nutrient(f, NutrientKind.Carbohydrate),
             Nutrient(f, NutrientKind.Fat), Nutrient(f, NutrientKind.Fibre)),

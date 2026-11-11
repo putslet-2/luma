@@ -42,11 +42,19 @@ builder.Services.AddDataProtection().SetApplicationName("Luma").PersistKeysToFil
 builder.Services.AddDbContext<LumaDbContext>(o => o.UseNpgsql(config.GetConnectionString("Luma")));
 
 // --- External services (server-side keys only) ----------------------------------------
-builder.Services.AddHttpClient<IFoodDataProvider, UsdaFoodDataCentralClient>((sp, http) =>
+// Food sources, in search order: Open Food Facts (packaged products, Europe/Brazil), then USDA as a fallback.
+// Ciqual (France) and TACO (Brazil) are imported locally and always searched first.
+builder.Services.Configure<OpenFoodFactsOptions>(config.GetSection("OpenFoodFacts"));
+builder.Services.Configure<FoodDatasetOptions>(config.GetSection("FoodDatasets"));
+builder.Services.AddHttpClient<OpenFoodFactsClient>(http => http.Timeout = TimeSpan.FromSeconds(10));
+builder.Services.AddHttpClient<UsdaFoodDataCentralClient>((sp, http) =>
 {
     http.BaseAddress = new Uri(sp.GetRequiredService<IOptions<UsdaOptions>>().Value.BaseUrl);
     http.Timeout = TimeSpan.FromSeconds(10);
 });
+builder.Services.AddTransient<IFoodDataProvider>(sp => sp.GetRequiredService<OpenFoodFactsClient>());
+builder.Services.AddTransient<IFoodDataProvider>(sp => sp.GetRequiredService<UsdaFoodDataCentralClient>());
+builder.Services.AddScoped<FoodDatasetImporter>();
 builder.Services.AddSingleton<ICoachModelClient, AnthropicCoachModelClient>();
 builder.Services.AddSingleton<IMealUnderstandingService, AnthropicMealUnderstandingService>();
 builder.Services.AddSingleton<IPhotoStore, EncryptedFilePhotoStore>();
@@ -147,6 +155,12 @@ if (config.GetValue("Database:MigrateOnStartup", app.Environment.IsDevelopment()
 {
     using var scope = app.Services.CreateScope();
     scope.ServiceProvider.GetRequiredService<LumaDbContext>().Database.Migrate();
+}
+
+if (config.GetValue("FoodDatasets:ImportOnStartup", true))
+{
+    using var scope = app.Services.CreateScope();
+    await scope.ServiceProvider.GetRequiredService<FoodDatasetImporter>().ImportAllAsync(app.Environment.ContentRootPath, CancellationToken.None);
 }
 
 app.UseCors();

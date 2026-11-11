@@ -38,7 +38,9 @@ public sealed record DraftItem(
     double? BaseAmount,
     NutritionTotals? Nutrition,
     IReadOnlyList<FoodResponse> Candidates,
-    DraftItemStatus Status);
+    DraftItemStatus Status,
+    bool SeparateDish = false,
+    string? LocalName = null);
 
 /// <summary>
 /// A suggested meal for the user to review. Nothing is saved until the user confirms via POST /api/meals.
@@ -92,6 +94,16 @@ public sealed class MealLoggingService(
         // Trust the bytes, not the client's declared content type or file name.
         var mediaType = ImageSniffer.DetectMediaType(bytes) ?? throw new ApiException(415, "unsupported_image_type");
 
+        // Remove hidden metadata (GPS location, device, time) before the photo is stored or sent to the AI.
+        try
+        {
+            bytes = ImageMetadata.Strip(bytes, mediaType);
+        }
+        catch (InvalidDataException)
+        {
+            throw new ApiException(415, "unreadable_image");
+        }
+
         var photo = new MealPhoto
         {
             UserId = userId,
@@ -132,11 +144,12 @@ public sealed class MealLoggingService(
         var items = new List<DraftItem>();
         foreach (var v in validated.Items)
         {
-            items.Add(await MatchAsync(userId, v, isPhoto, ct));
+            items.Add(await MatchAsync(userId, v, isPhoto, language, ct));
         }
 
         var notices = new List<string> { Text(language, "values_from_database") };
         if (isPhoto) notices.Add(Text(language, "photo_estimate_uncertain"));
+        if (items.Any(i => i.SeparateDish)) notices.Add(Text(language, "separate_dishes"));
         if (items.Any(i => i.Status != DraftItemStatus.Ready)) notices.Add(Text(language, "some_items_need_input"));
         if (foods.ExternalSourceUnavailable) notices.Add(Text(language, "food_database_busy"));
         notices.Add(Text(language, "review_before_saving"));
@@ -149,19 +162,34 @@ public sealed class MealLoggingService(
     }
 
     /// <summary>Database lookup step — completely separate from the AI step.</summary>
-    private async Task<DraftItem> MatchAsync(Guid userId, ValidatedItem v, bool isEstimate, CancellationToken ct)
+    private async Task<DraftItem> MatchAsync(Guid userId, ValidatedItem v, bool isEstimate, string language, CancellationToken ct)
     {
-        var query = v.Brand is { } b ? $"{b} {v.Name}" : v.Name;
-        var found = await foods.SearchFoodsAsync(userId, query, ct, cacheOnlyIfGoodMatch: true);
-        var ranked = found
-            .Select(f => (food: f, match: FoodMatcher.Score(query, f.Name, f.Brand),
-                score: FoodMatcher.Rank(query, f.Name, f.Brand, f.SourceDataType, v.Brand is not null) + (f.Source?.IsVerified == true ? 0.01 : 0)))
-            .OrderByDescending(x => x.score).ThenBy(x => x.food.Name.Length).Take(5).ToList();
+        // Search with the English name and, when given, the name in the user's language (matches TACO/Ciqual
+        // names directly); keep the best-ranked candidates across both.
+        var queries = new List<string> { v.Brand is { } b ? $"{b} {v.Name}" : v.Name };
+        if (v.LocalName is { } local) queries.Add(v.Brand is { } b2 ? $"{b2} {local}" : local);
+        var found = new Dictionary<Guid, Food>();
+        foreach (var q in queries)
+        {
+            foreach (var f in await foods.SearchFoodsAsync(userId, q, ct, cacheOnlyIfGoodMatch: true)) found.TryAdd(f.Id, f);
+        }
+
+        var portuguese = ExplanationText.IsPortuguese(language);
+        var ranked = found.Values
+            .Select(f => (food: f,
+                match: queries.Max(q => FoodService.Match(q, f)),
+                score: queries.Max(q => Math.Max(FoodMatcher.Rank(q, f.Name, f.Brand, f.SourceDataType, v.Brand is not null),
+                           f.AlternateName is { } alt ? FoodMatcher.Rank(q, alt, f.Brand, f.SourceDataType, v.Brand is not null) : 0))
+                       + (f.Source?.IsVerified == true ? 0.01 : 0)
+                       + (portuguese && f.SourceDataType == "TACO" || !portuguese && f.SourceDataType == "Ciqual" ? 0.03 : 0)))
+            // Source tiers: Europe/Brazil tables and the user's own foods, then Open Food Facts, then USDA.
+            // A lower tier is only considered when no higher tier has a relevant match (≥ 0.6).
+            .OrderBy(x => x.match >= 0.6 ? Tier(x.food, userId) : 9).ThenByDescending(x => x.score).ThenBy(x => x.food.Name.Length).Take(5).ToList();
         var candidates = ranked.Select(x => FoodService.ToResponse(x.food)).ToList();
 
         DraftItem Item(DraftItemStatus status, FoodResponse? food = null, Guid? portionId = null, double? baseAmount = null, NutritionTotals? n = null) =>
             new(v.Name, v.Quantity, v.Unit, v.PortionDescription, v.CookingMethod, v.Confidence, v.QuantityMin, v.QuantityMax, isEstimate,
-                food, portionId, baseAmount, n, candidates, status);
+                food, portionId, baseAmount, n, candidates, status, v.SeparateDish, v.LocalName);
 
         if (ranked.Count == 0 || ranked[0].match < 0.6) return Item(DraftItemStatus.ChooseFood);
 
@@ -170,16 +198,35 @@ public sealed class MealLoggingService(
         var options = best.Portions.Select(p => new PortionOption(p.Id, p.Description, p.AmountInBaseUnit)).ToList();
         var portion = v.Unit == QuantityUnit.Portion ? PortionCalculator.MatchPortion(options, v.PortionDescription) : null;
         var amount = PortionCalculator.ToBaseAmount(best.BaseUnit, v.Quantity, v.Unit, portion);
+        if (amount.BaseAmount is null && v.Unit == QuantityUnit.Portion && portion is null && v.EstimatedGrams is { } grams)
+        {
+            // No standard portion in the database (Ciqual/TACO have none): use the AI's weight estimate, flagged
+            // as an estimate for the user to confirm.
+            var unit = best.BaseUnit == BaseUnit.Millilitre ? QuantityUnit.Millilitre : QuantityUnit.Gram;
+            var est = v with { Quantity = grams, Unit = unit, PortionDescription = $"{v.Quantity:0.#} × {v.PortionDescription ?? "portion"}" };
+            var estimate = new DraftItem(est.Name, est.Quantity, est.Unit, est.PortionDescription, est.CookingMethod, Confidence.Low,
+                null, null, true, bestResponse, null, grams, Nutrition(best, grams), candidates, DraftItemStatus.Ready, v.SeparateDish, v.LocalName);
+            return estimate;
+        }
+
         if (amount.BaseAmount is not { } baseAmount) return Item(DraftItemStatus.ChoosePortion, bestResponse);
 
-        var nutrition = new NutritionTotals(
-            PortionCalculator.Scale(FoodService.Nutrient(best, NutrientKind.EnergyKcal), baseAmount),
-            PortionCalculator.Scale(FoodService.Nutrient(best, NutrientKind.Protein), baseAmount),
-            PortionCalculator.Scale(FoodService.Nutrient(best, NutrientKind.Carbohydrate), baseAmount),
-            PortionCalculator.Scale(FoodService.Nutrient(best, NutrientKind.Fat), baseAmount),
-            PortionCalculator.Scale(FoodService.Nutrient(best, NutrientKind.Fibre), baseAmount));
-        return Item(DraftItemStatus.Ready, bestResponse, portion?.Id, baseAmount, nutrition);
+        return Item(DraftItemStatus.Ready, bestResponse, portion?.Id, baseAmount, Nutrition(best, baseAmount));
     }
+
+    private static NutritionTotals Nutrition(Food food, double baseAmount) => new(
+        PortionCalculator.Scale(FoodService.Nutrient(food, NutrientKind.EnergyKcal), baseAmount),
+        PortionCalculator.Scale(FoodService.Nutrient(food, NutrientKind.Protein), baseAmount),
+        PortionCalculator.Scale(FoodService.Nutrient(food, NutrientKind.Carbohydrate), baseAmount),
+        PortionCalculator.Scale(FoodService.Nutrient(food, NutrientKind.Fat), baseAmount),
+        PortionCalculator.Scale(FoodService.Nutrient(food, NutrientKind.Fibre), baseAmount));
+
+    private static int Tier(Food f, Guid userId) => f.CreatedByUserId == userId ? 0 : f.Source?.Code switch
+    {
+        FoodSources.CiqualCode or FoodSources.TacoCode => 0,
+        FoodSources.OpenFoodFactsCode => 1,
+        _ => 2,
+    };
 
     private static string Text(string language, string key)
     {
@@ -187,14 +234,17 @@ public sealed class MealLoggingService(
         return key switch
         {
             "values_from_database" => pt
-                ? "As calorias e nutrientes vêm da base USDA FoodData Central (ou dos seus próprios alimentos). A IA apenas identificou os alimentos e as quantidades."
-                : "Calories and nutrients come from USDA FoodData Central (or your own foods). The AI only identified the foods and amounts.",
+                ? "As calorias e nutrientes vêm das bases TACO (Brasil) e Ciqual (França), do Open Food Facts para produtos embalados, ou dos seus próprios alimentos — cada item mostra a fonte. A IA apenas identificou os alimentos e as quantidades."
+                : "Calories and nutrients come from TACO (Brazil) and Ciqual (France), Open Food Facts for packaged products, or your own foods — each item shows its source. The AI only identified the foods and amounts.",
             "photo_estimate_uncertain" => pt
                 ? "As porções estimadas por foto são aproximadas e podem variar bastante. Confira e ajuste cada item."
                 : "Portions estimated from a photo are approximate and can be quite far off. Please check and adjust each item.",
+            "separate_dishes" => pt
+                ? "Alguns itens estão em outro prato ou ao fundo. Remova os que não foram seus."
+                : "Some items are on another plate or in the background. Remove any that weren't yours.",
             "food_database_busy" => pt
-                ? "A base de alimentos USDA está ocupada no momento, então só foram usados alimentos já salvos. Tente buscar os itens restantes em alguns minutos."
-                : "The USDA food database is busy right now, so only foods already saved were used. Try searching for the remaining items in a few minutes.",
+                ? "Uma das bases de alimentos online está ocupada no momento, então alguns itens podem não ter sido encontrados. Tente buscá-los em alguns minutos."
+                : "One of the online food databases is busy right now, so some items may not have been found. Try searching for them in a few minutes.",
             "some_items_need_input" => pt
                 ? "Alguns itens precisam que você escolha o alimento ou a porção."
                 : "Some items need you to choose the food or the portion.",

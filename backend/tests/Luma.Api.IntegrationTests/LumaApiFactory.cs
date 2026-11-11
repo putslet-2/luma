@@ -29,6 +29,7 @@ public sealed class MutableClock : TimeProvider
 public sealed class FakeFoodProvider : IFoodDataProvider
 {
     public string SourceCode => FoodSources.UsdaCode;
+    public bool IsFallback => true;
 
     private static Dictionary<NutrientKind, double> N(double kcal, double p, double c, double f, double fibre) => new()
     {
@@ -78,6 +79,24 @@ public sealed class FakeMealUnderstanding : IMealUnderstandingService
     public Task<AiResult<ParsedMeal>> ParseTextAsync(string text, string language, CancellationToken ct)
     {
         LastText = text;
+        if (text.Contains("arroz"))
+        {
+            // English name matches the USDA fixture perfectly; the Portuguese name only partly matches TACO.
+            return Task.FromResult(new AiResult<ParsedMeal>(AiOutcome.Ok, new ParsedMeal
+            {
+                MealType = "Lunch",
+                Items = [new() { Name = "rice, white, long-grain, regular, cooked", LocalName = "arroz, branco, cozido", Quantity = 150, Unit = "g", Confidence = "high" }],
+            }));
+        }
+
+        if (text.Contains("mango slices"))
+        {
+            return Task.FromResult(new AiResult<ParsedMeal>(AiOutcome.Ok, new ParsedMeal
+            {
+                Items = [new() { Name = "mango, pulp, raw", Quantity = 3, Unit = "slice", EstimatedGrams = 120, Confidence = "medium" }],
+            }));
+        }
+
         if (text.Contains("breakfast"))
         {
             return Task.FromResult(new AiResult<ParsedMeal>(AiOutcome.Ok, new ParsedMeal
@@ -107,7 +126,11 @@ public sealed class FakeMealUnderstanding : IMealUnderstandingService
         LastImage = image;
         return Task.FromResult(new AiResult<ParsedMeal>(AiOutcome.Ok, new ParsedMeal
         {
-            Items = [new() { Name = "bananas", Quantity = 120, Unit = "g", QuantityMin = 90, QuantityMax = 160, CookingMethod = "raw", Confidence = "medium" }],
+            Items =
+            [
+                new() { Name = "bananas", Quantity = 120, Unit = "g", QuantityMin = 90, QuantityMax = 160, CookingMethod = "raw", Confidence = "medium" },
+                new() { Name = "rice, white, cooked", Quantity = 150, Unit = "g", QuantityMin = 100, QuantityMax = 200, Confidence = "low", SeparateDish = true },
+            ],
         }));
     }
 }
@@ -155,6 +178,7 @@ public sealed class LumaApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("RateLimits:AiPerMinute", "10000");
         builder.UseSetting("Photos:Path", PhotoPath);
         builder.UseSetting("Photos:RunRetentionWorker", "false");
+        builder.UseSetting("FoodDatasets:ImportOnStartup", "false"); // tests import small, known subsets themselves
         builder.ConfigureServices(s =>
         {
             s.RemoveAll<TimeProvider>();

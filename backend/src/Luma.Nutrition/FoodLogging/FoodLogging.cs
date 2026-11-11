@@ -51,6 +51,9 @@ public enum EntryMethod
 public sealed record ParsedMealItem
 {
     public required string Name { get; init; }
+
+    /// <summary>The same food named in the user's language when that isn't English (e.g. Portuguese).</summary>
+    public string? LocalName { get; init; }
     public string? Brand { get; init; }
     public required double Quantity { get; init; }
 
@@ -61,6 +64,13 @@ public sealed record ParsedMealItem
     public string? PortionDescription { get; init; }
     public string CookingMethod { get; init; } = "unknown";
     public string Confidence { get; init; } = "medium";
+
+    /// <summary>For household measures ("2 slices"): the AI's estimate of the total weight in grams (or ml).
+    /// Used only when the database has no matching standard portion, and always shown as an estimate.</summary>
+    public double? EstimatedGrams { get; init; }
+
+    /// <summary>Photo only: the food is on a separate plate/bowl or in the background, so it may not be the user's.</summary>
+    public bool SeparateDish { get; init; }
 
     /// <summary>Photo estimates only: plausible range for the quantity, in the same unit.</summary>
     public double? QuantityMin { get; init; }
@@ -77,8 +87,9 @@ public sealed record ParsedMeal
 }
 
 public sealed record ValidatedItem(
-    string Name, string? Brand, double Quantity, QuantityUnit Unit, string? PortionDescription,
-    CookingMethod CookingMethod, Confidence Confidence, double? QuantityMin, double? QuantityMax);
+    string Name, string? LocalName, string? Brand, double Quantity, QuantityUnit Unit, string? PortionDescription,
+    CookingMethod CookingMethod, Confidence Confidence, double? QuantityMin, double? QuantityMax, double? EstimatedGrams = null,
+    bool SeparateDish = false);
 
 public sealed record ValidatedMeal(string? MealType, IReadOnlyList<ValidatedItem> Items, IReadOnlyList<string> Issues, IReadOnlyList<string> Unrecognised);
 
@@ -175,12 +186,16 @@ public static partial class ParsedMealValidator
                 (min, maxRange) = (null, null);
             }
 
+            var localName = string.IsNullOrWhiteSpace(raw.LocalName) ? null : Clean(raw.LocalName!);
+            if (localName is { Length: > 120 } || string.Equals(localName, name, StringComparison.OrdinalIgnoreCase)) localName = null;
             items.Add(new ValidatedItem(
-                name, string.IsNullOrWhiteSpace(raw.Brand) ? null : Clean(raw.Brand!), Math.Round(quantity, 1), unit,
+                name, localName, string.IsNullOrWhiteSpace(raw.Brand) ? null : Clean(raw.Brand!), Math.Round(quantity, 1), unit,
                 string.IsNullOrWhiteSpace(raw.PortionDescription) ? null : Clean(raw.PortionDescription!),
                 Enum.TryParse<CookingMethod>(raw.CookingMethod, true, out var cm) ? cm : CookingMethod.Unknown,
                 Enum.TryParse<Confidence>(raw.Confidence, true, out var cf) ? cf : Confidence.Low,
-                min is { } m1 ? Math.Round(m1, 1) : null, maxRange is { } m2 ? Math.Round(m2, 1) : null));
+                min is { } m1 ? Math.Round(m1, 1) : null, maxRange is { } m2 ? Math.Round(m2, 1) : null,
+                unit == QuantityUnit.Portion && raw.EstimatedGrams is { } eg && eg > 0 && eg <= rules.MaximumGramsOrMillilitres ? Math.Round(eg, 1) : null,
+                raw.SeparateDish));
         }
 
         var mealType = meal.MealType is { } mt && new[] { "Breakfast", "Lunch", "Dinner", "Snack" }.FirstOrDefault(x => x.Equals(mt, StringComparison.OrdinalIgnoreCase)) is { } valid
@@ -234,48 +249,147 @@ public static class PortionCalculator
     }
 }
 
-/// <summary>Scores how well a database food matches a name from the AI (0..1, plus small bonuses).</summary>
+/// <summary>
+/// Matches AI-identified items against database food names in English, Portuguese and French.
+/// Words are split into FOOD words (must match: "chicken", "feijão", "carotte") and MODIFIER words
+/// (preparation/state: "raw", "grilled", "cozido", "râpé", "smoked", "white" — only a bonus). Generic nouns
+/// such as "carne"/"meat"/"viande" never count as a match. Accents, plurals and Portuguese gender endings
+/// are normalised on both sides ("cozida" = "cozido", "feijão" = "feijao").
+/// </summary>
 public static class FoodMatcher
 {
-    private static readonly HashSet<string> StopWords = new(StringComparer.OrdinalIgnoreCase) { "of", "with", "and", "the", "a", "de", "com", "e" };
+    private static readonly HashSet<string> StopWords = new(StringComparer.Ordinal)
+    {
+        "of", "with", "and", "the", "a", "an", "in", "on", "de", "do", "da", "dos", "das", "com", "e", "em", "ao",
+        "du", "des", "le", "la", "les", "et", "au", "aux", "en", "a",
+    };
+
+    /// <summary>Category words that say nothing about which food it is.</summary>
+    private static readonly HashSet<string> GenericNouns = new HashSet<string>(StringComparer.Ordinal)
+        { "meat", "carne", "viande", "food", "alimento", "aliment" }.Select(Normalise).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>Preparation, state and colour words (normalised). Present = small bonus; absent = no penalty.</summary>
+    private static readonly HashSet<string> Modifiers = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "raw", "cru", "crue", "fresh", "fresc", "frai", "fraiche", "cooked", "cozid", "cuit", "cuite", "boiled", "bouilli",
+        "grilled", "grelhad", "grille", "fried", "frit", "roasted", "assad", "roti", "baked", "four", "steamed", "vapeur",
+        "stewed", "ensopad", "braise", "sauteed", "refogad", "saute", "toasted", "torrad", "grated", "ralad", "rape",
+        "sliced", "fatiad", "tranche", "chopped", "picad", "hache", "diced", "mixed", "cut", "smoked", "defumad", "fume",
+        "dried", "sec", "seca", "seco", "white", "branc", "blanc", "whole", "inteir", "entier", "plain", "natural", "nature",
+        "salted", "salgad", "sale", "cured", "breaded", "empanad", "milanesa", "pane", "puree", "pure", "mashed",
+    }.Select(Normalise).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>Preparation groups. A food prepared in a different group than requested ranks lower
+    /// ("grilled" chicken vs "à milanesa"; raw tomato vs "purê").</summary>
+    private static readonly Dictionary<string, string> Preparation = new Dictionary<string, string[]>
+    {
+        ["raw"] = ["raw", "cru", "crue", "crua", "fresh", "fresco", "frais"],
+        ["moist"] = ["boiled", "cooked", "cozido", "cozida", "cuit", "cuite", "bouilli", "steamed", "vapeur", "stewed", "ensopado", "braise"],
+        ["dry"] = ["grilled", "grelhado", "grelhada", "grille", "roasted", "assado", "assada", "roti", "baked", "four", "toasted", "torrado"],
+        ["fried"] = ["fried", "frito", "frita", "frit", "frite", "sauteed", "refogado", "refogada", "saute"],
+        ["breaded"] = ["breaded", "empanado", "empanada", "milanesa", "pane"],
+        ["pureed"] = ["puree", "pure", "mashed"],
+    }.SelectMany(g => g.Value.Select(w => (w: Normalise(w), g.Key))).GroupBy(x => x.w).ToDictionary(x => x.Key, x => x.First().Key, StringComparer.Ordinal);
 
     /// <summary>Words USDA FNDDS uses to mark generic entries ("NS as to fat", "NFS"); not counted as extra detail.</summary>
-    private static readonly HashSet<string> GenericMarkers = new(StringComparer.OrdinalIgnoreCase)
-        { "n", "ns", "nfs", "as", "to", "not", "further", "specified", "no", "added", "fat" };
+    private static readonly HashSet<string> GenericMarkers = new HashSet<string>(StringComparer.Ordinal)
+        { "n", "ns", "nfs", "as", "to", "not", "further", "specified", "no", "added", "fat" }.Select(Normalise).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
-    /// Ranks a database food for an AI-identified item. Token match first; then, when no brand was named,
-    /// a preference for USDA FNDDS (built for recording foods as eaten), with its generic "NS"/"NFS"
-    /// entries preferred over specific variants; then fewer extra descriptive words. Branded foods rank
-    /// first only when the user named a brand.
+    /// Ranks a database food for an AI-identified item. Food-word match first; then, when no brand was named,
+    /// a preference for the official tables (Ciqual/TACO), then USDA FNDDS generic entries; foods named after
+    /// the item ("Butter, …") over foods that merely contain it ("Cocoa butter"); matching preparation/state
+    /// words; fewer extra descriptive words. Branded foods rank first only when the user named a brand.
     /// </summary>
     public static double Rank(string query, string foodName, string? brand, string? dataType, bool brandRequested)
     {
         var score = Score(query, foodName, brand);
         if (score == 0) return 0;
         var queryTokens = Tokens(query);
-        var extra = Tokens(foodName).Count(t => !GenericMarkers.Contains(t) && !queryTokens.Contains(t));
+        var extra = Tokens(foodName).Count(t => !GenericMarkers.Contains(t) && !Modifiers.Contains(t) && !queryTokens.Contains(t));
         var generic = foodName.Contains(" NS as to ", StringComparison.OrdinalIgnoreCase) || foodName.EndsWith(" NFS", StringComparison.OrdinalIgnoreCase)
             || foodName.Contains(", NFS", StringComparison.OrdinalIgnoreCase);
         var typeBonus = brandRequested
             ? (brand is not null ? 0.1 : 0)
-            : dataType switch { "Survey (FNDDS)" => 0.1, "Foundation" => 0.08, "SR Legacy" => 0.06, _ => brand is null ? 0.03 : 0 };
-        return score + typeBonus + (generic && !brandRequested ? 0.05 : 0) - (0.01 * extra);
+            : dataType switch
+            {
+                "Ciqual" or "TACO" => 0.12,           // official European / Brazilian reference tables
+                "Survey (FNDDS)" => 0.1, "Foundation" => 0.08, "SR Legacy" => 0.06,
+                "Open Food Facts" => -0.02,            // unverified packaged product when no brand was asked for
+                _ => brand is null ? 0.03 : 0,
+            };
+        return score + typeBonus + (generic && !brandRequested ? 0.05 : 0) + HeadBonus(query, foodName)
+               + ModifierBonus(query, foodName) - PreparationPenalty(query, foodName) - (0.01 * extra);
     }
 
-    public static IReadOnlyList<string> SearchTerms(string query) => Tokens(query);
+    /// <summary>-0.15 when the item names a preparation and the food is prepared in a different way only.</summary>
+    private static double PreparationPenalty(string query, string foodName)
+    {
+        var wanted = Tokens(query).Select(t => Preparation.GetValueOrDefault(t)).OfType<string>().ToHashSet();
+        if (wanted.Count == 0) return 0;
+        var has = Tokens(foodName).Select(t => Preparation.GetValueOrDefault(t)).OfType<string>().ToHashSet();
+        if (has.Count == 0 || has.Overlaps(wanted)) return 0;
+        // "cooked" is compatible with any cooked method; a raw request conflicts with any cooking and vice versa.
+        if (has.Contains("moist") && !wanted.Contains("raw")) return 0;
+        return 0.15;
+    }
 
+    /// <summary>Raw lower-case search terms for database LIKE queries (no normalisation, so accents still match).</summary>
+    public static IReadOnlyList<string> SearchTerms(string query) =>
+        Split(query).Where(t => !StopWords.Contains(t) && !GenericNouns.Contains(Normalise(t))).Distinct().ToList() is { Count: > 0 } terms
+            ? terms
+            : Split(query).Distinct().ToList();
+
+    /// <summary>Share of the item's food words found in the food's name (or brand), 0–1.</summary>
     public static double Score(string query, string foodName, string? brand = null)
     {
         var q = Tokens(query);
-        if (q.Count == 0) return 0;
+        var core = q.Where(t => !Modifiers.Contains(t)).ToList();
+        if (core.Count == 0) core = q; // e.g. "carne seca cozida": only modifiers left, so use them
+        if (core.Count == 0) return 0;
         var target = Tokens(foodName + " " + (brand ?? ""));
-        var matched = q.Count(t => target.Any(x => x == t || x.StartsWith(t, StringComparison.Ordinal) || t.StartsWith(x, StringComparison.Ordinal)));
-        return (double)matched / q.Count;
+        return (double)core.Count(t => target.Any(x => Same(t, x))) / core.Count;
     }
 
+    private static bool Same(string a, string b) =>
+        a == b || (a.Length >= 4 && b.Length >= 4 && (a.StartsWith(b, StringComparison.Ordinal) || b.StartsWith(a, StringComparison.Ordinal)));
+
+    /// <summary>+0.04 per matching preparation/state word ("raw", "grelhado", "râpé"), at most +0.08.</summary>
+    private static double ModifierBonus(string query, string foodName)
+    {
+        var target = Tokens(foodName);
+        var hits = Tokens(query).Count(t => Modifiers.Contains(t) && target.Contains(t));
+        return Math.Min(2, hits) * 0.04;
+    }
+
+    /// <summary>
+    /// Composition tables name foods "Noun, details" ("Butter, unsalted"; "Banana, pulp, raw"). A food whose
+    /// first segment is exactly the item's main food word gets a bonus over foods that merely contain the word
+    /// ("Cocoa butter", "Banana nectar", "Sandwich, …, wholemeal bread"). Generic nouns ("Carne, …") get none.
+    /// </summary>
+    private static double HeadBonus(string query, string foodName)
+    {
+        static string Head(string s) => string.Join(' ', Tokens(s.Split(',')[0]).Where(t => !Modifiers.Contains(t)));
+        var q = Head(query);
+        var f = Head(foodName);
+        if (q.Length == 0 || f.Length == 0) return 0;
+        if (q == f) return 0.15;
+        return f.Split(' ')[0] == q.Split(' ')[0] && f.Split(' ').Length == 1 ? 0.08 : 0;
+    }
+
+    private static IEnumerable<string> Split(string s) =>
+        s.ToLowerInvariant().Split([' ', ',', '(', ')', '-', '/', '.', ';', ':', '\'', '"', '%'], StringSplitOptions.RemoveEmptyEntries);
+
     private static List<string> Tokens(string s) =>
-        s.ToLowerInvariant().Split([' ', ',', '(', ')', '-', '/', '.', ';', ':', '\'', '"'], StringSplitOptions.RemoveEmptyEntries)
-            .Select(t => t.Length > 3 && t.EndsWith('s') ? t[..^1] : t)
-            .Where(t => !StopWords.Contains(t)).Distinct().ToList();
+        Split(s).Where(t => !StopWords.Contains(t)).Select(Normalise).Where(t => t.Length > 0 && !GenericNouns.Contains(t)).Distinct().ToList();
+
+    /// <summary>Lower-case, no accents, singular, and Portuguese/French gender endings removed.</summary>
+    private static string Normalise(string token)
+    {
+        var decomposed = token.ToLowerInvariant().Normalize(System.Text.NormalizationForm.FormD);
+        var t = new string(decomposed.Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark).ToArray());
+        if (t.Length > 3 && (t.EndsWith('s') || t.EndsWith('x'))) t = t[..^1];
+        if (t.Length > 4 && (t.EndsWith('a') || t.EndsWith('o') || t.EndsWith('e'))) t = t[..^1];
+        return t;
+    }
 }

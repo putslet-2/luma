@@ -111,16 +111,28 @@ User-selectable preference (default **Balanced**); no single distribution is ass
 
 ## 7. Food data
 
-- Verified values come from **USDA FoodData Central** (Foundation, SR Legacy, FNDDS, Branded).
-  Nutrients are per 100 g: 208 energy kcal (or 957/958 Atwater energy if 208 is absent), 203 protein,
-  204 fat, 205 carbohydrate by difference, 291 total dietary fibre. Unreported nutrients stay missing in
-  the food record and count as 0 when a portion is logged.
-- User-entered foods and user corrections are always labelled as such (`User-entered`,
-  `isUserCorrected`) and never shown as verified. No AI ever writes food values.
-- Sources are rows in `nutrition.food_sources` (`IsVerified`, attribution). Each logged item keeps a source snapshot.
-- Amounts: grams, millilitres (branded drinks labelled per 100 ml) or standard portions from the database
-  (SR Legacy/FNDDS `foodPortions`, branded serving size). Grams and millilitres are never converted into each
-  other — that would need a density the database doesn't give.
+Sources, in search order (each item in the app shows its source):
+
+1. **Ciqual 2025** (Anses, France — Europe) and **TACO 4ª ed.** (NEPA/UNICAMP — Brazil): official composition
+   tables, imported locally, shown as verified. Ciqual names are stored in English with the French name as an
+   alternate; TACO names are Portuguese. See `backend/data/food-datasets/README.md` for files and licences.
+2. **Open Food Facts**: packaged products and barcodes, restricted to products sold in Europe or Brazil.
+   Crowdsourced label data, always shown as "community data — not verified".
+3. **USDA FoodData Central**: queried only when nothing above matches well (score < 0.6), and for barcodes
+   Open Food Facts doesn't know.
+
+Carbohydrate convention: Luma counts carbohydrate **including** fibre (4 kcal/g). Ciqual "Glucides" and EU
+labels exclude fibre, so for Ciqual and for Open Food Facts products sold in Europe, stored carbohydrate =
+carbohydrate + fibre. TACO "Carboidrato" and USDA already include fibre. Stated energy values are used as
+published (EU energy factors count fibre at 2 kcal/g; the small difference is not recalculated).
+Open Food Facts products sold only in Brazil are stored as labelled (assumption to verify against ANVISA
+RDC 429/2020 labelling rules).
+
+- Amounts: grams, millilitres (drinks per 100 ml) or standard portions from the source (USDA portions,
+  Open Food Facts serving size). Ciqual and TACO have no standard portions, so users enter grams.
+  Grams and millilitres are never converted into each other.
+- Trace values ("traces", "Tr", "< x") count as 0; missing values ("-", "NA") stay missing and are never estimated.
+- User-entered foods and corrections are labelled as such. No AI ever writes food values.
 
 ## 7a. AI meal logging
 
@@ -130,13 +142,23 @@ User-selectable preference (default **Balanced**); no single distribution is ass
   photo ranges must satisfy 0 < min ≤ quantity ≤ max. Invalid items are dropped and reported, never repaired.
 - Each item is then looked up in the food database (separate step). A match needs a token-overlap score ≥ 0.6;
   otherwise the user must choose a food. Unmatched items have no nutrition values.
-- Ranking among matches (`FoodMatcher.Rank`): without a brand, USDA FNDDS (designed for foods as eaten) is preferred
-  over Foundation and SR Legacy, and FNDDS generic entries ("NS as to…", "NFS") over specific variants; fewer extra
-  descriptive words rank higher. Branded foods rank first only when the user named a brand. The user always sees up
+- The AI returns an English name and, for Portuguese or French input, a local-language name; both are searched.
+- Ranking among matches (`FoodMatcher.Rank`): without a brand, Ciqual and TACO rank first (TACO preferred for
+  Portuguese users, Ciqual otherwise), then USDA FNDDS, Foundation and SR Legacy (FNDDS generic "NS as to…"/"NFS"
+  entries over specific variants), with unverified Open Food Facts products last; fewer extra descriptive words
+  rank higher. Branded foods rank first only when the user named a brand. The user always sees up
   to five candidates and can switch.
 - If USDA is unavailable or rate-limited, only cached foods are used and the draft says so.
 - Photo estimates are flagged `isEstimate` with confidence and range, and the app states that photo-based
   calorie estimates are approximate. `portionIsEstimate` stays on the saved item unless the user edits the amount.
+- Photos: foods on another plate or in the background are flagged `separateDish` ("remove if not yours").
+  The user's language is passed to the AI so local names match the right table (TACO for Portuguese).
+- Household measures with no standard portion in the table (Ciqual/TACO have none) use the AI's weight
+  estimate (`estimatedGrams`), flagged as a low-confidence estimate for the user to confirm.
+- Matching (`FoodMatcher`): food words must match; preparation/state words (raw, grilled, cozido, râpé, smoked,
+  salted…) only add a bonus, and a clearly different preparation (breaded vs grilled, purée vs raw) is penalised.
+  Generic nouns ("carne", "meat", "viande") never count. Accents, plurals and Portuguese/French gender endings are
+  normalised. Each wrong match found with real photos is a regression test.
 
 ## 8. AI Coach
 

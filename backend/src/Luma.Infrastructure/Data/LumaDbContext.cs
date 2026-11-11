@@ -126,6 +126,27 @@ public sealed class LumaDbContext(DbContextOptions<LumaDbContext> options, IData
                 {
                     Id = Data.FoodSources.UserId, Code = Data.FoodSources.UserCode, Name = Data.FoodSources.UserName, IsVerified = false,
                     CreatedAt = DateTimeOffset.UnixEpoch, UpdatedAt = DateTimeOffset.UnixEpoch,
+                },
+                new FoodSource
+                {
+                    Id = Data.FoodSources.CiqualId, Code = Data.FoodSources.CiqualCode, Name = Data.FoodSources.CiqualName, IsVerified = true,
+                    Url = "https://ciqual.anses.fr/",
+                    Attribution = "Anses. Table de composition nutritionnelle des aliments Ciqual 2025. doi:10.57745/RDMHWY. Licence Ouverte / Etalab 2.0.",
+                    CreatedAt = DateTimeOffset.UnixEpoch, UpdatedAt = DateTimeOffset.UnixEpoch,
+                },
+                new FoodSource
+                {
+                    Id = Data.FoodSources.TacoId, Code = Data.FoodSources.TacoCode, Name = Data.FoodSources.TacoName, IsVerified = true,
+                    Url = "https://www.nepa.unicamp.br/taco/",
+                    Attribution = "NEPA/UNICAMP. Tabela Brasileira de Composição de Alimentos (TACO), 4ª edição revisada e ampliada. Campinas, 2011.",
+                    CreatedAt = DateTimeOffset.UnixEpoch, UpdatedAt = DateTimeOffset.UnixEpoch,
+                },
+                new FoodSource
+                {
+                    Id = Data.FoodSources.OpenFoodFactsId, Code = Data.FoodSources.OpenFoodFactsCode, Name = Data.FoodSources.OpenFoodFactsName, IsVerified = false,
+                    Url = "https://world.openfoodfacts.org/",
+                    Attribution = "Open Food Facts contributors, Open Database License (ODbL). Community-entered label data, not verified.",
+                    CreatedAt = DateTimeOffset.UnixEpoch, UpdatedAt = DateTimeOffset.UnixEpoch,
                 });
         });
 
@@ -134,7 +155,9 @@ public sealed class LumaDbContext(DbContextOptions<LumaDbContext> options, IData
             e.ToTable("foods", "nutrition");
             e.HasIndex(x => new { x.FoodSourceId, x.SourceFoodId }).IsUnique();
             e.HasIndex(x => x.Name);
+            e.HasIndex(x => x.AlternateName);
             e.HasIndex(x => x.Brand);
+            e.Property(x => x.AlternateName).HasMaxLength(300);
             e.HasIndex(x => x.Barcode);
             e.Property(x => x.Name).HasMaxLength(300);
             e.Property(x => x.Brand).HasMaxLength(200);

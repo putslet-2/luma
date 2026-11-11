@@ -48,6 +48,8 @@ class Food {
       name = j['name'] as String,
       brand = j['brand'] as String?,
       source = j['source'] as String,
+      sourceCode = j['sourceCode'] as String? ?? '',
+      alternateName = j['alternateName'] as String?,
       isVerified = j['isVerifiedSource'] as bool? ?? false,
       baseUnit = j['baseUnit'] as String? ?? 'Gram',
       kcal = _d(j['per100g']['energyKcal']),
@@ -57,8 +59,8 @@ class Food {
       fibre = _d(j['per100g']['fibre']),
       portions = [for (final p in (j['portions'] as List? ?? const [])) Portion.fromJson(p as Map<String, dynamic>)];
 
-  final String id, name, source, baseUnit;
-  final String? brand;
+  final String id, name, source, sourceCode, baseUnit;
+  final String? brand, alternateName;
   final bool isVerified;
   final double? kcal, protein, carbohydrate, fat, fibre;
   final List<Portion> portions;
@@ -137,6 +139,7 @@ class DraftEntry {
     this.cookingMethod = 'Unknown',
     this.candidates = const [],
     this.entryMethod = 'Search',
+    this.separateDish = false,
   });
 
   factory DraftEntry.fromDraftJson(Map<String, dynamic> j, String entryMethod) => DraftEntry(
@@ -152,6 +155,7 @@ class DraftEntry {
     cookingMethod: j['cookingMethod'] as String? ?? 'Unknown',
     candidates: [for (final c in (j['candidates'] as List? ?? const [])) Food.fromJson(c as Map<String, dynamic>)],
     entryMethod: entryMethod,
+    separateDish: j['separateDish'] as bool? ?? false,
   );
 
   final String detectedName;
@@ -165,6 +169,9 @@ class DraftEntry {
   final String cookingMethod;
   final List<Food> candidates;
   final String entryMethod;
+
+  /// Photo only: on another plate or in the background — may not be the user's food.
+  final bool separateDish;
 
   Portion? get portion => food?.portions.where((p) => p.id == portionId).firstOrNull;
 
