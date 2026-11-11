@@ -30,10 +30,14 @@ public sealed record CoachContext(
     NutritionTotals? RemainingToday,
     IReadOnlyList<string> TargetExplanation,
     WeeklyReviewStatus? LatestReviewStatus,
-    IReadOnlyList<string> LatestReviewExplanation);
+    IReadOnlyList<string> LatestReviewExplanation,
+    CoachFasting? Fasting = null);
+
+/// <summary>The user's own fasting plan, only when they chose one and are eligible.</summary>
+public sealed record CoachFasting(string Protocol, int FastingHours, string EatingWindowStart, bool FastRunning, double? HoursIntoFast);
 
 public sealed class CoachService(
-    LumaDbContext db, ICoachModelClient model, NutritionTargetService targets, MealService meals, IAuditLog audit, TimeProvider clock)
+    LumaDbContext db, ICoachModelClient model, NutritionTargetService targets, MealService meals, FastingService fasting, IAuditLog audit, TimeProvider clock)
 {
     public async Task<CoachResponse> ReplyAsync(Guid userId, CoachRequest request, string language, CancellationToken ct)
     {
@@ -87,11 +91,17 @@ public sealed class CoachService(
             official.CarbohydrateGrams - day.Totals.CarbohydrateGrams, official.FatGrams - day.Totals.FatGrams,
             official.FibreGrams - day.Totals.FibreGrams);
 
+        var fastingOverview = await fasting.GetAsync(userId, language, ct);
+        CoachFasting? coachFasting = fastingOverview is { Eligibility: Luma.Nutrition.Fasting.FastingEligibilityStatus.Eligible, Plan: { Active: true } plan }
+            ? new CoachFasting(plan.Protocol.ToString(), plan.FastingHours, plan.EatingWindowStart, fastingOverview.Current.Active,
+                fastingOverview.Current.Active ? fastingOverview.Current.ElapsedHours : null)
+            : null;
+
         return new CoachContext(language, profile.PrimaryGoal, profile.DietaryPattern,
             profile.DietaryPreferences.Select(d => d.Code).ToList(), profile.Allergies.Select(a => a.Allergen).ToList(),
             target?.SafetyStatus ?? SafetyStatus.InsufficientData, official,
             official is null ? null : day.Totals, remaining, target?.Explanation ?? [],
-            reviewResult?.Status, reviewResult is null ? [] : ExplanationText.RenderAll(reviewResult.Explanation, language));
+            reviewResult?.Status, reviewResult is null ? [] : ExplanationText.RenderAll(reviewResult.Explanation, language), coachFasting);
     }
 
     public static string SystemPrompt(CoachContext c)
@@ -120,8 +130,14 @@ public sealed class CoachService(
             substitutions; help with simple meal planning; and give supportive, evidence-based general education.
 
             You must not: diagnose conditions; recommend, adjust or comment on medication or supplements as treatment;
-            encourage skipping meals, fasting protocols, very low calorie intake, compensatory exercise or any extreme
-            restriction; or comment on body size or appearance. Never use guilt, shame or moralising words about food
+            encourage skipping meals, very low calorie intake, compensatory exercise or any extreme restriction; or
+            comment on body size or appearance.
+
+            Fasting: only if CONTEXT.fasting is present has the user chosen a Luma fasting plan, and Luma has checked
+            it is appropriate for them. Then you may help them eat well within their eating window and remind them
+            that ending a fast early is always fine. Never suggest fasting longer than their plan, multi-day fasts, or
+            fasting to make up for what they ate. If CONTEXT.fasting is null, do not suggest fasting or skipping meals;
+            if they ask, explain they can look at the Fasting option in the app, which checks whether it suits them. Never use guilt, shame or moralising words about food
             ("good/bad food", "cheat", "earn", "burn off", "you failed"). Being over or under a number is neutral
             information. If someone mentions disordered eating, self-harm, pregnancy, or a medical condition, respond
             with care and encourage them to talk to a health professional; do not give a calorie plan.

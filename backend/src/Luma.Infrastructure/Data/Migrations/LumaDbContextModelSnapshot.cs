@@ -197,6 +197,80 @@ namespace Luma.Infrastructure.Data.Migrations
                     b.ToTable("dietary_preferences", "health");
                 });
 
+            modelBuilder.Entity("Luma.Infrastructure.Data.FastingPlan", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<TimeOnly>("EatingWindowStart")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<string>("Protocol")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("RulesVersion")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId")
+                        .IsUnique();
+
+                    b.ToTable("fasting_plans", "health");
+                });
+
+            modelBuilder.Entity("Luma.Infrastructure.Data.FastingSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EndReason")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("EndedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("TargetHours")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_fasting_sessions_one_active")
+                        .HasFilter("\"EndedAt\" IS NULL");
+
+                    b.HasIndex("UserId", "StartedAt");
+
+                    b.ToTable("fasting_sessions", "health");
+                });
+
             modelBuilder.Entity("Luma.Infrastructure.Data.Food", b =>
                 {
                     b.Property<Guid>("Id")
@@ -995,6 +1069,24 @@ namespace Luma.Infrastructure.Data.Migrations
                     b.HasOne("Luma.Infrastructure.Data.UserProfile", null)
                         .WithMany("DietaryPreferences")
                         .HasForeignKey("UserProfileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Luma.Infrastructure.Data.FastingPlan", b =>
+                {
+                    b.HasOne("Luma.Infrastructure.Data.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Luma.Infrastructure.Data.FastingSession", b =>
+                {
+                    b.HasOne("Luma.Infrastructure.Data.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

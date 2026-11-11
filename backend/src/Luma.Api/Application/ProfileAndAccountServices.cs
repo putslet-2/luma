@@ -131,7 +131,7 @@ public sealed record ProfileResponse(
 
 public sealed record ProfileUpdateResponse(ProfileResponse Profile, TargetResponse Target);
 
-public sealed class ProfileService(LumaDbContext db, NutritionTargetService targets, IAuditLog audit)
+public sealed class ProfileService(LumaDbContext db, NutritionTargetService targets, FastingService fasting, IAuditLog audit)
 {
     public async Task<ProfileResponse?> GetAsync(Guid userId, CancellationToken ct)
     {
@@ -179,6 +179,7 @@ public sealed class ProfileService(LumaDbContext db, NutritionTargetService targ
         await db.SaveChangesAsync(ct);
 
         var (target, result) = await targets.RecalculateAsync(userId, CalculationTrigger.ProfileUpdated, null, ct);
+        await fasting.ReconcileAsync(userId, ct); // e.g. a new pregnancy flag stops any fasting plan
         return new ProfileUpdateResponse(ToResponse(p, account.MeasurementSystem), NutritionTargetService.ToResponse(target, result, language));
     }
 
@@ -268,6 +269,8 @@ public sealed class PrivacyService(LumaDbContext db, Luma.Infrastructure.Photos.
             wellbeingEntries = await db.WellbeingEntries.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct),
             weeklyReviews = await db.WeeklyReviews.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct),
             userFoods = await db.Foods.AsNoTracking().Include(f => f.Nutrients).Where(f => f.CreatedByUserId == userId).ToListAsync(ct),
+            fastingPlan = await db.FastingPlans.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == userId, ct),
+            fastingSessions = await db.FastingSessions.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct),
             mealPhotos = await db.MealPhotos.AsNoTracking().Where(x => x.UserId == userId)
                 .Select(p => new { p.Id, p.MealId, p.ContentType, p.SizeBytes, p.CreatedAt, p.ExpiresAt, p.ImageDeletedAt, p.AnalysisJson }).ToListAsync(ct),
             auditEvents = await db.AuditEvents.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct),

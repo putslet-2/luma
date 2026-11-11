@@ -181,6 +181,30 @@ public sealed class TrackingController(TrackingService tracking, WeeklyReviewSer
         dashboard.GetAsync(User.UserId(), date ?? Today, Request.Language(), ct);
 }
 
+[ApiController, Route("api/fasting"), Authorize(Policy = ConsentPolicies.HealthData)]
+public sealed class FastingController(FastingService fasting) : ControllerBase
+{
+    /// <summary>Eligibility, allowed schedules, plan, the running fast and recent fasts.</summary>
+    [HttpGet]
+    public Task<FastingOverview> Get(CancellationToken ct) => fasting.GetAsync(User.UserId(), Request.Language(), ct);
+
+    [HttpPut("plan")]
+    public Task<FastingPlanResponse> SavePlan(FastingPlanRequest r, CancellationToken ct) => fasting.SavePlanAsync(User.UserId(), r, ct);
+
+    [HttpDelete("plan")]
+    public async Task<IActionResult> StopPlan(CancellationToken ct)
+    {
+        await fasting.StopPlanAsync(User.UserId(), ct);
+        return NoContent();
+    }
+
+    [HttpPost("start")]
+    public Task<FastingSessionResponse> Start(StartFastRequest r, CancellationToken ct) => fasting.StartAsync(User.UserId(), r, ct);
+
+    [HttpPost("end")]
+    public Task<FastingSessionResponse> End(CancellationToken ct) => fasting.EndAsync(User.UserId(), ct);
+}
+
 [ApiController, Route("api/coach"), Authorize(Policy = ConsentPolicies.HealthData), EnableRateLimiting("coach")]
 public sealed class CoachController(CoachService coach) : ControllerBase
 {

@@ -30,6 +30,8 @@ public sealed class LumaDbContext(DbContextOptions<LumaDbContext> options, IData
     public DbSet<FoodPortion> FoodPortions => Set<FoodPortion>();
     public DbSet<MealPhoto> MealPhotos => Set<MealPhoto>();
     public DbSet<MealSubmission> MealSubmissions => Set<MealSubmission>();
+    public DbSet<FastingPlan> FastingPlans => Set<FastingPlan>();
+    public DbSet<FastingSession> FastingSessions => Set<FastingSession>();
     public DbSet<FoodNutrient> FoodNutrients => Set<FoodNutrient>();
     public DbSet<Meal> Meals => Set<Meal>();
     public DbSet<MealItem> MealItems => Set<MealItem>();
@@ -215,6 +217,24 @@ public sealed class LumaDbContext(DbContextOptions<LumaDbContext> options, IData
             e.Property(x => x.EntryMethod).HasConversion<string>();
             e.Property(x => x.CookingMethod).HasConversion<string>();
             e.HasOne<Food>().WithMany().HasForeignKey(x => x.FoodId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        b.Entity<FastingPlan>(e =>
+        {
+            e.ToTable("fasting_plans", "health");
+            e.HasIndex(x => x.UserId).IsUnique();
+            e.Property(x => x.Protocol).HasConversion<string>();
+            e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<FastingSession>(e =>
+        {
+            e.ToTable("fasting_sessions", "health");
+            e.HasIndex(x => new { x.UserId, x.StartedAt });
+            // At most one running fast per user.
+            e.HasIndex(x => x.UserId).IsUnique().HasFilter("\"EndedAt\" IS NULL").HasDatabaseName("IX_fasting_sessions_one_active");
+            e.Property(x => x.EndReason).HasConversion<string>();
+            e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<DiaryDayStatus>(e =>

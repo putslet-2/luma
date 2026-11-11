@@ -5,6 +5,7 @@ import '../api/api.dart';
 import '../api/models.dart';
 import '../state/session.dart';
 import '../ui/widgets.dart';
+import 'fasting.dart';
 import 'log_meal.dart';
 import 'onboarding.dart';
 import 'tabs.dart';
@@ -54,6 +55,7 @@ class TodayScreen extends StatefulWidget {
 class _TodayScreenState extends State<TodayScreen> {
   final String _date = isoDate(DateTime.now());
   Dashboard? _data;
+  Map<String, dynamic>? _fasting;
   String? _error;
 
   @override
@@ -70,10 +72,16 @@ class _TodayScreenState extends State<TodayScreen> {
 
   Future<void> _load() async {
     try {
-      final d = await context.api.dashboard(_date);
+      final api = context.api;
+      final d = await api.dashboard(_date);
+      Map<String, dynamic>? f;
+      try {
+        f = await api.fasting();
+      } catch (_) {}
       if (mounted) {
         setState(() {
           _data = d;
+          _fasting = f;
           _error = null;
         });
       }
@@ -148,7 +156,17 @@ class _TodayScreenState extends State<TodayScreen> {
             )
           else if (target != null)
             TargetSummary(target: target),
+          if (_fasting case final f? when (f['plan'] as Map?)?['active'] == true) FastingCard(overview: f, onChanged: _load),
           for (final type in mealTypes) _mealCard(type, data.meals.where((m) => m.mealType == type).firstOrNull),
+          if (_fasting case final f? when f['eligibility'] == 'Eligible' && (f['plan'] as Map?)?['active'] != true)
+            OutlinedButton.icon(
+              icon: const Icon(Icons.schedule),
+              label: Text(context.t('setUpFasting')),
+              onPressed: () async {
+                await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FastingScreen()));
+                await _load();
+              },
+            ),
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
             controlAffinity: ListTileControlAffinity.leading,
@@ -223,7 +241,7 @@ class _TodayScreenState extends State<TodayScreen> {
                               _amount(item),
                               if (item.isUserCorrected) context.t('corrected'),
                               if (item.portionIsEstimate) context.t('estimate'),
-                              if (!item.isVerified) context.t('yourFood'),
+                              if (!item.isVerified) context.t(item.source == 'Open Food Facts' ? 'communityData' : 'yourFood'),
                             ].join(' · '),
                           ),
                         ],

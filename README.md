@@ -73,7 +73,7 @@ cd mobile && flutter analyze && flutter test
 `POST /api/meals` (the single save path; send `idempotencyKey`) · `GET /api/meals/daily` · `GET /api/meals/history` ·
 `PATCH|DELETE /api/meals/items/{id}` · `PUT /api/meals/days/{date}/complete` ·
 `POST|GET /api/weight-entries` · `POST /api/activity-entries` · `POST /api/wellbeing-entries` ·
-`GET /api/progress/weekly` · `GET /api/dashboard` · `POST /api/coach/messages` · `GET /api/me/export` · `DELETE /api/me`
+`GET /api/progress/weekly` · `GET /api/dashboard` · `GET /api/fasting` · `PUT|DELETE /api/fasting/plan` · `POST /api/fasting/start|end` · `POST /api/coach/messages` · `GET /api/me/export` · `DELETE /api/me`
 
 Send `Accept-Language: pt-BR` for Portuguese explanations.
 
@@ -89,6 +89,13 @@ Photos are checked by their bytes (JPEG/PNG/WebP, max 5 MB), stripped of hidden 
 device, time; XMP; IPTC; comments) before they are stored or sent to the AI, encrypted on disk under a random
 name, deleted as soon as the meal is saved, and otherwise purged after 24 hours. Saves carry a client-generated idempotency key, so retries and double taps
 store the meal once.
+
+## Intermittent fasting
+
+Optional 12:12, 14:10 or 16:8 eating windows with a live timer on the Today screen. Not offered to people the
+safety rules exclude (under 18, pregnancy/breastfeeding, eating-disorder history, diabetes medication, low BMI…);
+re-checked after every profile change; fasts stop automatically after 24 h; ending early is always fine; calorie
+targets are unchanged. Details in the assumptions doc, section 9.
 
 ## Not done yet / before production
 

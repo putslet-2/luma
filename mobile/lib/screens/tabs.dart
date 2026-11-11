@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import '../api/api.dart';
 import '../state/session.dart';
 import '../ui/widgets.dart';
+import 'fasting.dart';
 import 'onboarding.dart';
 
 // ------------------------------------------------------------------- Progress
@@ -392,6 +393,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             OutlinedButton(
               onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const EditProfileScreen())),
               child: Text(context.t('editProfile')),
+            ),
+            OutlinedButton(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FastingScreen())),
+              child: Text(context.t('fasting')),
             ),
             TextButton(onPressed: session.signOut, child: Text(context.t('signOut'))),
           ],

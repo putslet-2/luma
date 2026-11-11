@@ -117,6 +117,14 @@ class Api {
   Future<void> acceptReview(String id) => post('/api/nutrition/weekly-review/$id/accept');
   Future<void> rejectReview(String id) => post('/api/nutrition/weekly-review/$id/reject');
 
+  // --- Intermittent fasting
+  Future<Map<String, dynamic>> fasting() async => (await get('/api/fasting')) as Map<String, dynamic>;
+  Future<void> saveFastingPlan(String protocol, String eatingWindowStart) =>
+      put('/api/fasting/plan', {'protocol': protocol, 'eatingWindowStart': eatingWindowStart});
+  Future<void> stopFastingPlan() => delete('/api/fasting/plan');
+  Future<void> startFast({DateTime? startedAt}) => post('/api/fasting/start', {if (startedAt != null) 'startedAt': startedAt.toUtc().toIso8601String()});
+  Future<void> endFast() => post('/api/fasting/end');
+
   // --- Coach & privacy
   Future<String> coach(List<Map<String, dynamic>> messages, String date) async =>
       (await post('/api/coach/messages', {'messages': messages, 'date': date}))['reply'] as String;

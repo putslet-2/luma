@@ -3,15 +3,15 @@ import 'package:luma/api/models.dart';
 import 'package:luma/l10n/strings.dart';
 
 Food food({String baseUnit = 'Gram', List<Map<String, dynamic>> portions = const []}) => Food.fromJson({
-      'id': 'f1',
-      'name': 'Bananas, raw',
-      'brand': null,
-      'source': 'USDA FoodData Central',
-      'isVerifiedSource': true,
-      'baseUnit': baseUnit,
-      'per100g': {'energyKcal': 89, 'protein': 1.09, 'carbohydrate': 22.8, 'fat': 0.33, 'fibre': 2.6},
-      'portions': portions,
-    });
+  'id': 'f1',
+  'name': 'Bananas, raw',
+  'brand': null,
+  'source': 'USDA FoodData Central',
+  'isVerifiedSource': true,
+  'baseUnit': baseUnit,
+  'per100g': {'energyKcal': 89, 'protein': 1.09, 'carbohydrate': 22.8, 'fat': 0.33, 'fibre': 2.6},
+  'portions': portions,
+});
 
 void main() {
   group('DraftEntry', () {
@@ -25,9 +25,11 @@ void main() {
     test('portions use the database portion weight', () {
       final e = DraftEntry(
         detectedName: 'banana',
-        food: food(portions: [
-          {'id': 'p1', 'description': '1 medium', 'amountInBaseUnit': 118},
-        ]),
+        food: food(
+          portions: [
+            {'id': 'p1', 'description': '1 medium', 'amountInBaseUnit': 118},
+          ],
+        ),
         quantity: 2,
         unit: 'Portion',
         portionId: 'p1',
@@ -41,8 +43,24 @@ void main() {
     });
 
     test('grams and millilitres are never mixed', () {
-      expect(DraftEntry(detectedName: 'juice', food: food(baseUnit: 'Millilitre'), quantity: 250, unit: 'Gram').ready, isFalse);
-      expect(DraftEntry(detectedName: 'juice', food: food(baseUnit: 'Millilitre'), quantity: 250, unit: 'Millilitre').ready, isTrue);
+      expect(
+        DraftEntry(
+          detectedName: 'juice',
+          food: food(baseUnit: 'Millilitre'),
+          quantity: 250,
+          unit: 'Gram',
+        ).ready,
+        isFalse,
+      );
+      expect(
+        DraftEntry(
+          detectedName: 'juice',
+          food: food(baseUnit: 'Millilitre'),
+          quantity: 250,
+          unit: 'Millilitre',
+        ).ready,
+        isTrue,
+      );
     });
 
     test('no food chosen means no nutrition (nothing invented)', () {

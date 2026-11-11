@@ -183,6 +183,47 @@ public static partial class ExplanationText
         ["review_proposal"] = (
             "Suggested change: {from} → {to} kcal/day ({delta} kcal).",
             "Mudança sugerida: {from} → {to} kcal/dia ({delta} kcal)."),
+        // --- Intermittent fasting ------------------------------------------------------
+        ["fasting_needs_age"] = (
+            "Please add your date of birth so Luma can check whether fasting is appropriate for you.",
+            "Informe sua data de nascimento para que a Luma verifique se o jejum é adequado para você."),
+        ["fasting_not_under_age"] = (
+            "Fasting schedules aren't offered under {minimumAge}. Regular meals support growth and energy.",
+            "Os horários de jejum não são oferecidos para menores de {minimumAge} anos. Refeições regulares apoiam o crescimento e a energia."),
+        ["fasting_not_older_age"] = (
+            "Above {maximumAge}, fasting is best planned with a health professional.",
+            "Acima de {maximumAge} anos, o jejum deve ser planejado com um profissional de saúde."),
+        ["fasting_not_flag_pregnant"] = (
+            "Fasting isn't recommended during pregnancy.",
+            "O jejum não é recomendado durante a gestação."),
+        ["fasting_not_flag_breastfeeding"] = (
+            "Fasting isn't recommended while breastfeeding.",
+            "O jejum não é recomendado durante a amamentação."),
+        ["fasting_not_flag_eating_disorder_history"] = (
+            "Because of your eating disorder history, Luma doesn't offer fasting schedules. Regular, flexible eating is the kinder choice.",
+            "Por causa do seu histórico de transtorno alimentar, a Luma não oferece horários de jejum. Comer de forma regular e flexível é a escolha mais gentil."),
+        ["fasting_not_flag_diabetes_on_glucose_lowering_medication"] = (
+            "Fasting while taking diabetes medication can cause low blood sugar, so it needs to be planned with your care team.",
+            "Fazer jejum usando medicação para diabetes pode causar hipoglicemia, por isso precisa ser planejado com sua equipe de saúde."),
+        ["fasting_not_flag_chronic_kidney_disease"] = (
+            "With a kidney condition, fasting should be planned with your care team.",
+            "Com uma condição renal, o jejum deve ser planejado com sua equipe de saúde."),
+        ["fasting_not_flag_recent_bariatric_surgery"] = (
+            "After bariatric surgery, eating follows a clinical plan, so fasting isn't offered.",
+            "Após a cirurgia bariátrica, a alimentação segue um plano clínico, por isso o jejum não é oferecido."),
+        ["fasting_not_flag_other_condition_requiring_individual_care"] = (
+            "You mentioned a condition that needs individual nutrition care, so fasting isn't offered.",
+            "Você mencionou uma condição que exige cuidado nutricional individual, por isso o jejum não é oferecido."),
+        ["fasting_not_low_bmi"] = (
+            "Your weight is already in the lower part of the typical range for your height, so fasting isn't offered.",
+            "Seu peso já está na faixa mais baixa do habitual para sua altura, por isso o jejum não é oferecido."),
+        ["fasting_professional_guidance"] = (
+            "You can keep using Luma to log meals and build habits. A doctor or registered dietitian can advise you on meal timing.",
+            "Você pode continuar usando a Luma para registrar refeições e criar hábitos. Um médico ou nutricionista pode orientar sobre os horários das refeições."),
+        ["fasting_eligible_info"] = (
+            "You can choose a fasting schedule of up to {maxHours} hours. It's optional, it doesn't change your calorie targets, and ending a fast early is always fine — listen to your body.",
+            "Você pode escolher um horário de jejum de até {maxHours} horas. É opcional, não muda suas metas de calorias, e encerrar o jejum antes é sempre permitido — ouça seu corpo."),
+
         ["review_requires_confirmation"] = (
             "Nothing changes unless you accept it.",
             "Nada muda a menos que você aceite."),

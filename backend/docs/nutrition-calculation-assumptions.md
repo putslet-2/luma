@@ -167,3 +167,21 @@ RDC 429/2020 labelling rules).
   No date of birth, weight history or safety flags are sent.
 - Instructed never to calculate or change targets, diagnose, discuss medication, encourage restriction,
   or use guilt-inducing language. Requires separate `AiCoach` consent. Runs server-side only.
+
+## 9. Intermittent fasting (optional)
+
+Rules version **2026.11.0-draft** (`FastingRules`, not clinically reviewed — same caveat as section 0).
+
+- Schedules offered: 12:12, 14:10 and 16:8 (fast:eating hours). Longest scheduled fast: 16 h
+  (`MaximumFastingHours`). 18:6, 20:4, one meal a day and multi-day fasts are not offered.
+- Not offered (eligibility `NotRecommended`, with a referral message) for: under 18, over 80, BMI < 18.5, and any
+  of the safety flags that block calorie targets (pregnancy, breastfeeding, eating-disorder history, diabetes on
+  glucose-lowering medication, kidney disease, recent bariatric surgery, other condition needing individual care).
+  An unanswered safety questionnaire or missing date of birth is `InsufficientData`, never "safe".
+- Eligibility is re-checked on every fasting action and after every profile update; if the user stops being
+  eligible, the plan is switched off and any running fast ends (`SafetyStopped`).
+- A running fast ends automatically after 24 h (`HardStopHours`, `AutoStopped`). Users may start a fast up to the
+  plan's length in the past ("I started after dinner"), never in the future. Only one fast can run at a time.
+- Ending early is always allowed and recorded neutrally ("ended when you chose"), never as a failure.
+- Fasting never changes calorie or macro targets. The AI Coach sees the plan only when the user chose one and is
+  eligible; otherwise it must not suggest fasting or skipping meals.

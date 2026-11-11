@@ -1,5 +1,6 @@
 using Luma.Nutrition;
 using Luma.Nutrition.FoodLogging;
+using Luma.Nutrition.Fasting;
 
 namespace Luma.Infrastructure.Data;
 
@@ -287,6 +288,35 @@ public sealed class MealSubmission : Entity
     public required string IdempotencyKey { get; set; }
     public Guid MealId { get; set; }
     public required string ResponseJson { get; set; }
+}
+
+/// <summary>The user's chosen time-restricted eating schedule. Optional; never changes calorie targets.</summary>
+public sealed class FastingPlan : Entity
+{
+    public Guid UserId { get; set; }
+    public FastingProtocol Protocol { get; set; }
+
+    /// <summary>When the eating window usually opens, in the user's local time (e.g. 12:00).</summary>
+    public TimeOnly EatingWindowStart { get; set; } = new(12, 0);
+    public bool Active { get; set; } = true;
+    public required string RulesVersion { get; set; }
+}
+
+public enum FastEndReason
+{
+    Completed,
+    EndedEarly,
+    AutoStopped,
+    SafetyStopped,
+}
+
+public sealed class FastingSession : Entity
+{
+    public Guid UserId { get; set; }
+    public DateTimeOffset StartedAt { get; set; }
+    public int TargetHours { get; set; }
+    public DateTimeOffset? EndedAt { get; set; }
+    public FastEndReason? EndReason { get; set; }
 }
 
 public sealed class DiaryDayStatus : Entity

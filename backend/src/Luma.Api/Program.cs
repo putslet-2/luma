@@ -26,6 +26,8 @@ builder.Services.Configure<AnthropicOptions>(config.GetSection("Anthropic"));
 builder.Services.Configure<NutritionRuleSet>(config.GetSection("NutritionRules"));
 builder.Services.Configure<WeeklyReviewRules>(config.GetSection("WeeklyReviewRules"));
 builder.Services.Configure<FoodLoggingRules>(config.GetSection("FoodLogging"));
+builder.Services.Configure<Luma.Nutrition.Fasting.FastingRules>(config.GetSection("FastingRules"));
+builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<Luma.Nutrition.Fasting.FastingRules>>().Value);
 builder.Services.Configure<PhotoOptions>(config.GetSection("Photos"));
 builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<FoodLoggingRules>>().Value);
 builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<NutritionRuleSet>>().Value);
@@ -73,6 +75,7 @@ builder.Services.AddScoped<DashboardService>();
 builder.Services.AddScoped<CoachService>();
 builder.Services.AddScoped<PrivacyService>();
 builder.Services.AddScoped<MealLoggingService>();
+builder.Services.AddScoped<FastingService>();
 builder.Services.AddScoped<PhotoRetention>();
 if (config.GetValue("Photos:RunRetentionWorker", true)) builder.Services.AddHostedService<PhotoRetentionWorker>();
 

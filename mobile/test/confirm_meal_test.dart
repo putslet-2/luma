@@ -11,14 +11,14 @@ import 'package:luma/state/session.dart';
 import 'package:provider/provider.dart';
 
 Food banana() => Food.fromJson({
-      'id': 'f1',
-      'name': 'Bananas, raw',
-      'source': 'USDA FoodData Central',
-      'isVerifiedSource': true,
-      'baseUnit': 'Gram',
-      'per100g': {'energyKcal': 89, 'protein': 1.09, 'carbohydrate': 22.8, 'fat': 0.33, 'fibre': 2.6},
-      'portions': [],
-    });
+  'id': 'f1',
+  'name': 'Bananas, raw',
+  'source': 'USDA FoodData Central',
+  'isVerifiedSource': true,
+  'baseUnit': 'Gram',
+  'per100g': {'energyKcal': 89, 'protein': 1.09, 'carbohydrate': 22.8, 'fat': 0.33, 'fibre': 2.6},
+  'portions': [],
+});
 
 void main() {
   testWidgets('double tap on Save sends one request with one idempotency key and closes one screen', (tester) async {
@@ -31,27 +31,31 @@ void main() {
     final session = Session(Api(client: client));
     bool? result;
 
-    await tester.pumpWidget(ChangeNotifierProvider.value(
-      value: session,
-      child: MaterialApp(
-        home: Builder(
-          builder: (context) => Scaffold(
-            body: Center(
-              child: TextButton(
-                onPressed: () async => result = await Navigator.of(context).push<bool>(MaterialPageRoute(
-                  builder: (_) => ConfirmMealScreen(
-                    mealType: 'Lunch',
-                    date: '2026-11-11',
-                    initial: [DraftEntry(detectedName: 'banana', food: banana(), quantity: 120, unit: 'Gram')],
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: session,
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () async => result = await Navigator.of(context).push<bool>(
+                    MaterialPageRoute(
+                      builder: (_) => ConfirmMealScreen(
+                        mealType: 'Lunch',
+                        date: '2026-11-11',
+                        initial: [DraftEntry(detectedName: 'banana', food: banana(), quantity: 120, unit: 'Gram')],
+                      ),
+                    ),
                   ),
-                )),
-                child: const Text('open'),
+                  child: const Text('open'),
+                ),
               ),
             ),
           ),
         ),
       ),
-    ));
+    );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     expect(find.text('107 kcal'), findsOneWidget); // 89 kcal/100 g x 120 g, from database values
