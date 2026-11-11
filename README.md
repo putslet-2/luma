@@ -56,11 +56,11 @@ The web port must be 8081 in development because that is the origin the API allo
 ### Test
 
 ```bash
-cd backend && dotnet test            # 256 unit tests + 42 integration tests (uses database luma_test)
+cd backend && dotnet test            # 319 unit tests + 92 integration tests (uses database luma_test)
 ```
 
 ```bash
-cd mobile && flutter analyze && flutter test
+cd mobile && flutter analyze && flutter test   # 66 tests, incl. large-text layouts, screen-reader labels, contrast
 ```
 
 ## API
@@ -130,6 +130,20 @@ targets are unchanged. Details in the assumptions doc, section 9.
    In AdMob **Blocking controls → Sensitive categories**, block weight loss, diet/supplements, dating, gambling, alcohol.
 5. **Store listings**: privacy labels (no tracking; ads non-personalised), subscription terms, and the restore button
    (already in the paywall). iOS builds need CocoaPods installed.
+
+## Easier to see and use (accessibility)
+
+Settings → **Display** (text size is also on the first screen, before sign-in):
+
+- **Text size**: Normal / Large (1.3×) / Extra large (1.6×). It multiplies the phone's own text-size setting
+  (capped at 3×), so people who already enlarged text on their phone keep that.
+- **High contrast**: near-black/white backgrounds and strong borders; text meets WCAG AAA (7:1).
+- **Bigger buttons**: taller buttons, chips and fields with more space to tap.
+- **Screen readers** (VoiceOver/TalkBack): progress bars, the calories-left number and the fasting timer are read as
+  one clear sentence (e.g. "Protein: 40 of 100 g"); decorative parts are hidden.
+
+Choices are saved on the device. `mobile/test/accessibility_test.dart` checks every main screen at 2× and 3× text
+on a small phone with no overflow, plus the spoken labels and colour contrast.
 
 ## Not done yet / before production
 

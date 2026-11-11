@@ -1,31 +1,90 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
-ThemeData lumaTheme(Brightness brightness) {
+import '../state/session.dart';
+
+/// App theme. [highContrast] uses near-black/white surfaces, strong text and borders (WCAG AAA contrast for
+/// body text); [largeTargets] makes buttons, chips and fields bigger and easier to tap.
+ThemeData lumaTheme(Brightness brightness, {bool highContrast = false, bool largeTargets = false}) {
   final dark = brightness == Brightness.dark;
-  final scheme = ColorScheme.fromSeed(
+  var scheme = ColorScheme.fromSeed(
     seedColor: const Color(0xFF2F7D6D),
     brightness: brightness,
     surface: dark ? const Color(0xFF121715) : const Color(0xFFFAF7F2),
   );
+  if (highContrast) {
+    scheme = scheme.copyWith(
+      surface: dark ? Colors.black : Colors.white,
+      onSurface: dark ? Colors.white : Colors.black,
+      onSurfaceVariant: dark ? const Color(0xFFE6E6E6) : const Color(0xFF1F1F1F),
+      primary: dark ? const Color(0xFF7FF5DD) : const Color(0xFF00473D),
+      onPrimary: dark ? Colors.black : Colors.white,
+      primaryContainer: dark ? const Color(0xFF00473D) : const Color(0xFFCFF5EC),
+      onPrimaryContainer: dark ? Colors.white : Colors.black,
+      secondaryContainer: dark ? const Color(0xFF1F3D37) : const Color(0xFFB8EADF),
+      onSecondaryContainer: dark ? Colors.white : Colors.black,
+      outline: dark ? Colors.white : Colors.black,
+      outlineVariant: dark ? const Color(0xFFBDBDBD) : const Color(0xFF424242),
+      error: dark ? const Color(0xFFFFB4AB) : const Color(0xFF8C0009),
+    );
+  }
+
+  final buttonHeight = largeTargets ? 60.0 : 50.0;
+  final borderWidth = highContrast ? 2.0 : 1.0;
   return ThemeData(
     colorScheme: scheme,
     scaffoldBackgroundColor: scheme.surface,
+    materialTapTargetSize: MaterialTapTargetSize.padded,
+    visualDensity: largeTargets ? const VisualDensity(horizontal: 2, vertical: 2) : VisualDensity.standard,
     cardTheme: CardThemeData(
       elevation: 0,
-      color: dark ? const Color(0xFF1B2220) : Colors.white,
+      color: highContrast ? scheme.surface : (dark ? const Color(0xFF1B2220) : Colors.white),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+        side: BorderSide(color: highContrast ? scheme.outline : scheme.outlineVariant.withValues(alpha: 0.5), width: borderWidth),
       ),
       margin: EdgeInsets.zero,
     ),
-    inputDecorationTheme: InputDecorationTheme(border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)), isDense: true),
+    inputDecorationTheme: InputDecorationTheme(
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(width: borderWidth),
+      ),
+      enabledBorder: highContrast
+          ? OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(color: scheme.outline, width: 2),
+            )
+          : null,
+      isDense: !largeTargets,
+      contentPadding: largeTargets ? const EdgeInsets.symmetric(horizontal: 16, vertical: 18) : null,
+    ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        minimumSize: const Size.fromHeight(50),
+        minimumSize: Size.fromHeight(buttonHeight),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        textStyle: TextStyle(fontSize: largeTargets ? 18 : null, fontWeight: highContrast ? FontWeight.w700 : null),
       ),
     ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        minimumSize: Size(64, largeTargets ? 56 : 44),
+        side: BorderSide(color: highContrast ? scheme.outline : scheme.outlineVariant, width: borderWidth),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(minimumSize: Size(48, largeTargets ? 56 : 44))),
+    chipTheme: ChipThemeData(
+      padding: largeTargets ? const EdgeInsets.symmetric(horizontal: 12, vertical: 10) : null,
+      // A theme labelStyle replaces Flutter's default entirely, so it must carry size, weight and a colour; the chip
+      // only resolves a state-dependent *colour*, so selection is handled with WidgetStateColor.
+      labelStyle: TextStyle(
+        fontSize: largeTargets ? 17 : 14,
+        fontWeight: FontWeight.w500,
+        color: WidgetStateColor.resolveWith((states) => states.contains(WidgetState.selected) ? scheme.onSecondaryContainer : scheme.onSurfaceVariant),
+      ),
+      side: highContrast ? BorderSide(color: scheme.outline, width: 1.5) : null,
+    ),
+    checkboxTheme: largeTargets ? const CheckboxThemeData(visualDensity: VisualDensity(horizontal: 2, vertical: 2)) : null,
   );
 }
 
@@ -133,13 +192,28 @@ class NutrientBar extends StatelessWidget {
   final String unit;
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) => MergeSemantics(
+    child: Semantics(
+      container: true,
+      // Read as one sentence, e.g. "Protein: 23 of 67 grams".
+      label: context.watch<Session>().t(target == null ? 'a11yAmount' : 'a11yProgress', {
+        'label': label,
+        'value': consumed.round(),
+        'target': target ?? 0,
+        'unit': unit == 'g' ? context.watch<Session>().t('a11yGrams') : unit,
+      }),
+      excludeSemantics: true,
+      child: _bar(),
+    ),
+  );
+
+  Widget _bar() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Row(
         children: [
           Expanded(child: Label(label)),
-          Muted('${consumed.round()}${target != null ? ' / $target' : ''} $unit'),
+          Flexible(child: Muted('${consumed.round()}${target != null ? ' / $target' : ''} $unit')),
         ],
       ),
       const SizedBox(height: 6),
@@ -185,3 +259,58 @@ class ErrorLine extends StatelessWidget {
 String fmtNum(double v, [int digits = 0]) => v.toStringAsFixed(digits);
 
 double? parseNum(String s) => double.tryParse(s.trim().replaceAll(',', '.'));
+
+/// Text size, high contrast and bigger buttons. Used in Settings and (text size only) on the first screen.
+class DisplayControls extends StatelessWidget {
+  const DisplayControls({super.key, this.compact = false});
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<Session>();
+    final sizes = <double, String>{1.0: s.t('textNormal'), 1.3: s.t('textLarge'), 1.6: s.t('textExtraLarge')};
+    final textSize = Semantics(
+      container: true,
+      label: s.t('textSize'),
+      child: Choice<double>(
+        label: compact ? null : s.t('textSize'),
+        options: sizes,
+        value: sizes.containsKey(s.textScale) ? s.textScale : 1.0,
+        onChanged: s.setTextScale,
+      ),
+    );
+    if (compact) {
+      return Row(
+        children: [
+          const ExcludeSemantics(
+            child: Text('Aa', style: TextStyle(fontWeight: FontWeight.w700)),
+          ),
+          const SizedBox(width: 12),
+          Expanded(child: textSize),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        textSize,
+        const SizedBox(height: 8),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(s.t('highContrast')),
+          subtitle: Text(s.t('highContrastHelp')),
+          value: s.highContrast,
+          onChanged: s.setHighContrast,
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(s.t('largeButtons')),
+          subtitle: Text(s.t('largeButtonsHelp')),
+          value: s.largeTargets,
+          onChanged: s.setLargeTargets,
+        ),
+        Muted(s.t('displayHint')),
+      ],
+    );
+  }
+}

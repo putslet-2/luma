@@ -28,8 +28,18 @@ class LumaApp extends StatelessWidget {
     return MaterialApp(
       title: 'Luma',
       debugShowCheckedModeBanner: false,
-      theme: lumaTheme(Brightness.light),
-      darkTheme: lumaTheme(Brightness.dark),
+      theme: lumaTheme(Brightness.light, highContrast: session.highContrast, largeTargets: session.largeTargets),
+      darkTheme: lumaTheme(Brightness.dark, highContrast: session.highContrast, largeTargets: session.largeTargets),
+      // Luma's text-size choice multiplies the phone's own accessibility text size (capped so layouts stay usable).
+      builder: (context, child) {
+        final media = MediaQuery.of(context);
+        final system = media.textScaler.scale(1);
+        final scale = (system * session.textScale).clamp(0.8, 3.0);
+        return MediaQuery(
+          data: media.copyWith(textScaler: TextScaler.linear(scale)),
+          child: child!,
+        );
+      },
       locale: session.language == 'pt-BR' ? const Locale('pt', 'BR') : const Locale('en'),
       supportedLocales: const [Locale('en'), Locale('pt', 'BR')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,

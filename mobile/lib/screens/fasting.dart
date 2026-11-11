@@ -72,25 +72,44 @@ class _FastingCardState extends State<FastingCard> {
         ),
         if (active) ...[
           Text(context.t('fastingNow'), style: theme.textTheme.labelLarge),
-          Text(
-            _hm(s, elapsed, 'fastElapsed'),
-            style: theme.textTheme.headlineMedium?.copyWith(color: theme.colorScheme.primary, fontWeight: FontWeight.w700),
+          Semantics(
+            container: true,
+            label: context.t('a11yFastProgress', {
+              'elapsed': _hm(s, elapsed, 'fastElapsed'),
+              'remaining': remaining <= 0 ? context.t('fastGoalReached') : _hm(s, remaining, 'fastHoursLeft'),
+            }),
+            excludeSemantics: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  _hm(s, elapsed, 'fastElapsed'),
+                  style: theme.textTheme.headlineMedium?.copyWith(color: theme.colorScheme.primary, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(5),
+                  child: LinearProgressIndicator(value: (elapsed / hours).clamp(0, 1).toDouble(), minHeight: 10),
+                ),
+                const SizedBox(height: 8),
+                Muted(remaining <= 0 ? context.t('fastGoalReached') : _hm(s, remaining, 'fastHoursLeft')),
+              ],
+            ),
           ),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(5),
-            child: LinearProgressIndicator(value: (elapsed / hours).clamp(0, 1).toDouble(), minHeight: 10),
-          ),
-          Muted(remaining <= 0 ? context.t('fastGoalReached') : _hm(s, remaining, 'fastHoursLeft')),
           FilledButton.tonal(onPressed: () => _run(s.api.endFast), child: Text(context.t('endFast'))),
           Muted(context.t('endEarlyOk')),
         ] else ...[
           Muted('${context.t('notFasting')} · ${context.t('eatingWindow', {'start': start, 'end': end})}'),
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Expanded(
-                child: FilledButton.tonal(onPressed: () => _run(s.api.startFast), child: Text(context.t('startFast'))),
+              FilledButton.tonal(
+                style: FilledButton.styleFrom(minimumSize: const Size(160, 48)),
+                onPressed: () => _run(s.api.startFast),
+                child: Text(context.t('startFast')),
               ),
-              const SizedBox(width: 8),
               TextButton(
                 onPressed: () async {
                   final picked = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(DateTime.now().subtract(const Duration(hours: 2))));

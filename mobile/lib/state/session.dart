@@ -22,6 +22,30 @@ class Session extends ChangeNotifier {
   final _storage = const FlutterSecureStorage();
   SessionStatus status = SessionStatus.loading;
 
+  // --- Display (accessibility). Stored on the device only.
+  /// Extra text size on top of the phone's own setting: 1.0 normal, 1.3 large, 1.6 extra large.
+  double textScale = 1.0;
+  bool highContrast = false;
+  bool largeTargets = false;
+
+  void setTextScale(double v) {
+    textScale = v;
+    _storage.write(key: 'luma.textScale', value: '$v');
+    notifyListeners();
+  }
+
+  void setHighContrast(bool v) {
+    highContrast = v;
+    _storage.write(key: 'luma.highContrast', value: '$v');
+    notifyListeners();
+  }
+
+  void setLargeTargets(bool v) {
+    largeTargets = v;
+    _storage.write(key: 'luma.largeTargets', value: '$v');
+    notifyListeners();
+  }
+
   /// Plan, weekly AI allowances and whether to show ads, as decided by the server.
   Map<String, dynamic>? membership;
   bool get isPremium => membership?['plan'] == 'Premium';
@@ -63,6 +87,9 @@ class Session extends ChangeNotifier {
   }
 
   Future<void> init() async {
+    textScale = double.tryParse(await _storage.read(key: 'luma.textScale') ?? '') ?? 1.0;
+    highContrast = await _storage.read(key: 'luma.highContrast') == 'true';
+    largeTargets = await _storage.read(key: 'luma.largeTargets') == 'true';
     final savedLang = await _storage.read(key: 'luma.language');
     if (savedLang == 'en' || savedLang == 'pt-BR') language = savedLang!;
     api.language = language;

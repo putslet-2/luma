@@ -1,0 +1,225 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:luma/api/api.dart';
+import 'package:luma/api/models.dart';
+import 'package:luma/screens/auth.dart';
+import 'package:luma/screens/fasting.dart';
+import 'package:luma/screens/log_meal.dart';
+import 'package:luma/screens/onboarding.dart';
+import 'package:luma/screens/paywall.dart';
+import 'package:luma/screens/tabs.dart';
+import 'package:luma/state/session.dart';
+import 'package:luma/ui/widgets.dart';
+import 'package:provider/provider.dart';
+
+/// Answers the few API calls these screens make on load.
+final _client = MockClient((req) async {
+  final body = switch (req.url.path) {
+    '/api/consents' => [
+      {'type': 'HealthDataProcessing', 'granted': true},
+      {'type': 'AiCoach', 'granted': true},
+    ],
+    '/api/profile' => {'measurementSystem': 'Metric', 'safetyFlags': [], 'allergies': [], 'dietaryPreferences': []},
+    '/api/fasting' => {
+      'eligibility': 'Eligible',
+      'explanation': ['You can choose a fasting schedule.'],
+      'allowedProtocols': ['TwelveTwelve', 'FourteenTen', 'SixteenEight'],
+      'plan': null,
+      'current': {'active': false},
+      'recent': [],
+    },
+    _ => <String, dynamic>{},
+  };
+  return http.Response(jsonEncode(body), 200);
+});
+
+final _target = Target.fromJson({
+  'safetyStatus': 'Approved',
+  'dailyCalories': 1990,
+  'minimumCaloriesInRange': 1890,
+  'maximumCaloriesInRange': 2090,
+  'proteinGrams': 94,
+  'carbohydrateGrams': 255,
+  'fatGrams': 66,
+  'fibreGrams': 28,
+  'ruleSetClinicallyReviewed': false,
+  'explanation': ['Your estimated resting energy use is about 1509 kcal/day. This is an estimate, not an eating target.'],
+});
+
+final _food = Food.fromJson({
+  'id': 'f1',
+  'name': 'Rice, white, cooked, no added salt',
+  'alternateName': 'Riz blanc, cuit, sans sel ajouté',
+  'source': 'Ciqual (ANSES, France)',
+  'sourceCode': 'ciqual',
+  'isVerifiedSource': true,
+  'baseUnit': 'Gram',
+  'per100g': {'energyKcal': 155, 'protein': 2.7, 'carbohydrate': 34.1, 'fat': 0.3, 'fibre': 0.4},
+  'portions': [],
+});
+
+Future<void> pumpAt(WidgetTester tester, Widget child, {required double scale, bool accessibleTheme = false}) async {
+  tester.view.physicalSize = const Size(375 * 3, 812 * 3); // iPhone-sized logical screen
+  tester.view.devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+  final session = Session(Api(client: _client))
+    ..textScale = 1.0
+    ..highContrast = accessibleTheme
+    ..largeTargets = accessibleTheme
+    ..membership = {
+      'plan': 'Free',
+      'showAds': false,
+      'allowances': [
+        {'feature': 'PhotoAnalysis', 'used': 1, 'limit': 3, 'remaining': 2, 'resetsOn': '2026-11-16'},
+      ],
+    };
+  await tester.pumpWidget(
+    ChangeNotifierProvider.value(
+      value: session,
+      child: MaterialApp(
+        theme: lumaTheme(Brightness.light, highContrast: accessibleTheme, largeTargets: accessibleTheme),
+        builder: (context, w) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+          child: w!,
+        ),
+        home: child,
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  final screens = <String, Widget Function()>{
+    'sign-in': () => const SignInScreen(),
+    'consent': () => const ConsentScreen(),
+    'targets': () => Scaffold(
+      body: AppPage(children: [TargetSummary(target: _target, initiallyOpen: true)]),
+    ),
+    'nutrient bars': () => const Scaffold(
+      body: AppPage(
+        children: [
+          NutrientBar(label: 'Carbohydrate', consumed: 123.4, target: 255),
+          NutrientBar(label: 'Fibre', consumed: 8, target: 28),
+        ],
+      ),
+    ),
+    'fasting card (running)': () => Scaffold(
+      body: AppPage(
+        children: [
+          FastingCard(
+            overview: {
+              'plan': {'protocol': 'SixteenEight', 'fastingHours': 16, 'eatingHours': 8, 'eatingWindowStart': '12:00', 'active': true},
+              'current': {'active': true, 'startedAt': DateTime.now().subtract(const Duration(hours: 3)).toUtc().toIso8601String()},
+            },
+            onChanged: () {},
+          ),
+        ],
+      ),
+    ),
+    'fasting card (idle)': () => Scaffold(
+      body: AppPage(
+        children: [
+          FastingCard(
+            overview: {
+              'plan': {'protocol': 'FourteenTen', 'fastingHours': 14, 'eatingHours': 10, 'eatingWindowStart': '09:30', 'active': true},
+              'current': {'active': false},
+            },
+            onChanged: () {},
+          ),
+        ],
+      ),
+    ),
+    'fasting plan': () => const FastingScreen(),
+    'review meal': () => ConfirmMealScreen(
+      mealType: 'Lunch',
+      date: '2026-11-11',
+      initial: [
+        DraftEntry(
+          detectedName: 'arroz, branco, cozido',
+          food: _food,
+          quantity: 150,
+          unit: 'Gram',
+          isEstimate: true,
+          confidence: 'Medium',
+          quantityMin: 100,
+          quantityMax: 200,
+          separateDish: true,
+          entryMethod: 'Photo',
+        ),
+      ],
+    ),
+    'paywall': () => const PaywallScreen(),
+    'settings': () => const SettingsScreen(),
+    'profile form': () => Scaffold(
+      body: AppPage(children: [ProfileForm(onSaved: (_) {})]),
+    ),
+  };
+
+  for (final scale in [2.0, 3.0]) {
+    for (final accessible in [false, true]) {
+      for (final entry in screens.entries) {
+        testWidgets('${entry.key} fits at ${scale}x text${accessible ? ' (high contrast, big buttons)' : ''}', (tester) async {
+          await pumpAt(tester, entry.value(), scale: scale, accessibleTheme: accessible);
+          expect(tester.takeException(), isNull); // overflow or layout errors would surface here
+        });
+      }
+    }
+  }
+
+  testWidgets('screen readers hear nutrient progress as one sentence', (tester) async {
+    final handle = tester.ensureSemantics();
+    await pumpAt(tester, screens['nutrient bars']!(), scale: 1.0);
+    expect(find.bySemanticsLabel('Carbohydrate: 123 of 255 grams'), findsOneWidget);
+    handle.dispose();
+  });
+
+  testWidgets('screen readers hear the fasting timer as one sentence', (tester) async {
+    final handle = tester.ensureSemantics();
+    await pumpAt(tester, screens['fasting card (running)']!(), scale: 1.0);
+    expect(find.bySemanticsLabel(RegExp(r'^Fasting for (2 h 59|3 h 0) min\. 1[23] h [0-9]+ min to your goal$')), findsOneWidget);
+    handle.dispose();
+  });
+
+  // Regression: a colourless chip labelStyle in the theme made unselected labels dark-on-dark in dark mode.
+  for (final b in Brightness.values) {
+    for (final hc in [false, true]) {
+      testWidgets('chip labels are readable ($b${hc ? ', high contrast' : ''})', (tester) async {
+        final theme = lumaTheme(b, highContrast: hc);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: Scaffold(
+              body: Choice<int>(options: const {0: 'Off', 1: 'On'}, value: 1, onChanged: (_) {}),
+            ),
+          ),
+        );
+        Color label(String text) => DefaultTextStyle.of(tester.element(find.text(text))).style.color!;
+        final need = hc ? 7.0 : 4.5;
+        for (final bg in [theme.colorScheme.surface, theme.cardTheme.color!]) {
+          expect(_contrast(label('Off'), bg), greaterThanOrEqualTo(need), reason: 'unselected on $bg');
+        }
+        expect(_contrast(label('On'), theme.colorScheme.secondaryContainer), greaterThanOrEqualTo(need), reason: 'selected');
+      });
+    }
+  }
+
+  test('high-contrast text meets WCAG AAA (7:1) on its background', () {
+    for (final b in Brightness.values) {
+      final scheme = lumaTheme(b, highContrast: true).colorScheme;
+      expect(_contrast(scheme.onSurface, scheme.surface), greaterThanOrEqualTo(7), reason: '$b body text');
+      expect(_contrast(scheme.onSurfaceVariant, scheme.surface), greaterThanOrEqualTo(7), reason: '$b secondary text');
+      expect(_contrast(scheme.primary, scheme.surface), greaterThanOrEqualTo(7), reason: '$b primary');
+      expect(_contrast(scheme.onPrimary, scheme.primary), greaterThanOrEqualTo(7), reason: '$b button text');
+    }
+  });
+}
+
+double _contrast(Color a, Color b) {
+  final la = a.computeLuminance(), lb = b.computeLuminance();
+  return (la > lb ? la + 0.05 : lb + 0.05) / (la > lb ? lb + 0.05 : la + 0.05);
+}

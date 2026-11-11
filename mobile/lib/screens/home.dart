@@ -136,11 +136,21 @@ class _TodayScreenState extends State<TodayScreen> {
           if (approved)
             Section(
               children: [
-                Text(
-                  '${remaining.abs()}',
-                  style: theme.textTheme.displayMedium?.copyWith(color: theme.colorScheme.primary, fontWeight: FontWeight.w700),
+                Semantics(
+                  container: true,
+                  label: context.t(remaining >= 0 ? 'a11yKcalLeft' : 'a11yKcalAbove', {'n': remaining.abs()}),
+                  excludeSemantics: true,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${remaining.abs()}',
+                        style: theme.textTheme.displayMedium?.copyWith(color: theme.colorScheme.primary, fontWeight: FontWeight.w700),
+                      ),
+                      Muted(context.t(remaining >= 0 ? 'kcalLeft' : 'kcalAbove')),
+                    ],
+                  ),
                 ),
-                Muted(context.t(remaining >= 0 ? 'kcalLeft' : 'kcalAbove')),
                 Wrap(
                   spacing: 24,
                   runSpacing: 8,

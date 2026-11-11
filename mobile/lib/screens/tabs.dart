@@ -403,6 +403,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ],
         ),
+        Section(children: [Label(context.t('display')), const DisplayControls()]),
         Section(
           children: [
             Label(context.t('account')),

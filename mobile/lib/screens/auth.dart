@@ -54,6 +54,7 @@ class _SignInScreenState extends State<SignInScreen> {
           ),
           Muted(context.t('tagline')),
           Choice<String>(options: const {'en': 'English', 'pt-BR': 'Português'}, value: session.language, onChanged: session.setLanguage),
+          const DisplayControls(compact: true),
           Section(
             children: [
               Text(context.t(_register ? 'createAccount' : 'signIn'), style: Theme.of(context).textTheme.titleLarge),
