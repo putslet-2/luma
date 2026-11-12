@@ -60,7 +60,7 @@ cd backend && dotnet test            # 358 unit tests + 132 integration tests (u
 ```
 
 ```bash
-cd mobile && flutter analyze && flutter test   # 116 tests, incl. large-text layouts, screen-reader labels, contrast
+cd mobile && flutter analyze && flutter test   # 135 tests, incl. large-text layouts, screen-reader labels, contrast
 ```
 
 ## API
@@ -214,6 +214,8 @@ Settings → **Display** (text size is also on the first screen, before sign-in)
 
 - **Text size**: Normal / Large (1.3×) / Extra large (1.6×). It multiplies the phone's own text-size setting
   (capped at 3×), so people who already enlarged text on their phone keep that.
+- **Colours**: Green (Luma's default), Rose, Lavender, Peach or Ocean (`mobile/lib/ui/palettes.dart`), each in light
+  and dark mode. Every palette is tested for readable text (WCAG AA 4.5:1; AAA 7:1 in high contrast).
 - **High contrast**: near-black/white backgrounds and strong borders; text meets WCAG AAA (7:1).
 - **Bigger buttons**: taller buttons, chips and fields with more space to tap.
 - **Screen readers** (VoiceOver/TalkBack): progress bars, the calories-left number and the fasting timer are read as

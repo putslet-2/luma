@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../api/api.dart';
 import '../l10n/strings.dart';
 import '../services/billing.dart';
+import '../ui/palettes.dart';
 
 enum SessionStatus { loading, signedOut, needsConsent, needsProfile, ready }
 
@@ -27,6 +28,15 @@ class Session extends ChangeNotifier {
   double textScale = 1.0;
   bool highContrast = false;
   bool largeTargets = false;
+
+  /// The app's colours (Luma's green unless the person picks another in Settings).
+  LumaPalette palette = LumaPalette.green;
+
+  void setPalette(LumaPalette p) {
+    palette = p;
+    _storage.write(key: 'luma.palette', value: p.name);
+    notifyListeners();
+  }
 
   void setTextScale(double v) {
     textScale = v;
@@ -95,6 +105,7 @@ class Session extends ChangeNotifier {
     textScale = double.tryParse(await _storage.read(key: 'luma.textScale') ?? '') ?? 1.0;
     highContrast = await _storage.read(key: 'luma.highContrast') == 'true';
     largeTargets = await _storage.read(key: 'luma.largeTargets') == 'true';
+    palette = LumaPalette.byName(await _storage.read(key: 'luma.palette'));
     final savedLang = await _storage.read(key: 'luma.language');
     if (savedLang == 'en' || savedLang == 'pt-BR') language = savedLang!;
     api.language = language;

@@ -227,36 +227,89 @@ void main() {
   });
 
   // Regression: a colourless chip labelStyle in the theme made unselected labels dark-on-dark in dark mode.
-  for (final b in Brightness.values) {
-    for (final hc in [false, true]) {
-      testWidgets('chip labels are readable ($b${hc ? ', high contrast' : ''})', (tester) async {
-        final theme = lumaTheme(b, highContrast: hc);
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: theme,
-            home: Scaffold(
-              body: Choice<int>(options: const {0: 'Off', 1: 'On'}, value: 1, onChanged: (_) {}),
+  for (final palette in LumaPalette.values) {
+    for (final b in Brightness.values) {
+      for (final hc in [false, true]) {
+        testWidgets('chip labels are readable (${palette.name}, $b${hc ? ', high contrast' : ''})', (tester) async {
+          final theme = lumaTheme(b, highContrast: hc, palette: palette);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: theme,
+              home: Scaffold(
+                body: Choice<int>(options: const {0: 'Off', 1: 'On'}, value: 1, onChanged: (_) {}),
+              ),
             ),
-          ),
-        );
-        Color label(String text) => DefaultTextStyle.of(tester.element(find.text(text))).style.color!;
-        final need = hc ? 7.0 : 4.5;
-        for (final bg in [theme.colorScheme.surface, theme.cardTheme.color!]) {
-          expect(_contrast(label('Off'), bg), greaterThanOrEqualTo(need), reason: 'unselected on $bg');
-        }
-        expect(_contrast(label('On'), theme.colorScheme.secondaryContainer), greaterThanOrEqualTo(need), reason: 'selected');
-      });
+          );
+          Color label(String text) => DefaultTextStyle.of(tester.element(find.text(text))).style.color!;
+          final need = hc ? 7.0 : 4.5;
+          for (final bg in [theme.colorScheme.surface, theme.cardTheme.color!]) {
+            expect(_contrast(label('Off'), bg), greaterThanOrEqualTo(need), reason: 'unselected on $bg');
+          }
+          expect(_contrast(label('On'), theme.colorScheme.secondaryContainer), greaterThanOrEqualTo(need), reason: 'selected');
+        });
+      }
     }
   }
 
-  test('high-contrast text meets WCAG AAA (7:1) on its background', () {
-    for (final b in Brightness.values) {
-      final scheme = lumaTheme(b, highContrast: true).colorScheme;
-      expect(_contrast(scheme.onSurface, scheme.surface), greaterThanOrEqualTo(7), reason: '$b body text');
-      expect(_contrast(scheme.onSurfaceVariant, scheme.surface), greaterThanOrEqualTo(7), reason: '$b secondary text');
-      expect(_contrast(scheme.primary, scheme.surface), greaterThanOrEqualTo(7), reason: '$b primary');
-      expect(_contrast(scheme.onPrimary, scheme.primary), greaterThanOrEqualTo(7), reason: '$b button text');
+  test('every palette keeps text readable (WCAG AA, 4.5:1) on screens and cards', () {
+    for (final palette in LumaPalette.values) {
+      for (final b in Brightness.values) {
+        final theme = lumaTheme(b, palette: palette);
+        final c = theme.colorScheme;
+        final why = '${palette.name} $b';
+        for (final bg in [c.surface, theme.cardTheme.color!]) {
+          expect(_contrast(c.onSurface, bg), greaterThanOrEqualTo(4.5), reason: '$why body text');
+          expect(_contrast(c.onSurfaceVariant, bg), greaterThanOrEqualTo(4.5), reason: '$why secondary text');
+          expect(_contrast(c.primary, bg), greaterThanOrEqualTo(4.5), reason: '$why links and primary text');
+          expect(_contrast(c.tertiary, bg), greaterThanOrEqualTo(4.5), reason: '$why accent badges');
+          expect(_contrast(c.error, bg), greaterThanOrEqualTo(4.5), reason: '$why error text');
+        }
+        expect(_contrast(c.onPrimary, c.primary), greaterThanOrEqualTo(4.5), reason: '$why button text');
+        expect(_contrast(c.onPrimaryContainer, c.primaryContainer), greaterThanOrEqualTo(4.5), reason: '$why soft boxes');
+      }
     }
+  });
+
+  test('high-contrast text meets WCAG AAA (7:1) on its background, in every palette', () {
+    for (final palette in LumaPalette.values) {
+      for (final b in Brightness.values) {
+        final scheme = lumaTheme(b, highContrast: true, palette: palette).colorScheme;
+        final why = '${palette.name} $b';
+        expect(_contrast(scheme.onSurface, scheme.surface), greaterThanOrEqualTo(7), reason: '$why body text');
+        expect(_contrast(scheme.onSurfaceVariant, scheme.surface), greaterThanOrEqualTo(7), reason: '$why secondary text');
+        expect(_contrast(scheme.primary, scheme.surface), greaterThanOrEqualTo(7), reason: '$why primary');
+        expect(_contrast(scheme.onPrimary, scheme.primary), greaterThanOrEqualTo(7), reason: '$why button text');
+        expect(_contrast(scheme.onPrimaryContainer, scheme.primaryContainer), greaterThanOrEqualTo(7), reason: '$why soft boxes');
+      }
+    }
+  });
+
+  test('the default look is still Luma green', () {
+    expect(lumaTheme(Brightness.light).colorScheme.primary, lumaTheme(Brightness.light, palette: LumaPalette.green).colorScheme.primary);
+    expect(LumaPalette.green.seed, const Color(0xFF2F7D6D));
+    expect(LumaPalette.byName(null), LumaPalette.green);
+  });
+
+  testWidgets('choosing a colour in Settings changes the app and is remembered for next time', (tester) async {
+    final session = Session(Api(client: MockClient((_) async => http.Response('{}', 200))));
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: session,
+        child: Builder(
+          builder: (context) => MaterialApp(
+            theme: lumaTheme(Brightness.light, palette: context.watch<Session>().palette),
+            home: const Scaffold(body: SingleChildScrollView(child: DisplayControls())),
+          ),
+        ),
+      ),
+    );
+    expect(session.palette, LumaPalette.green); // the default
+    final before = Theme.of(tester.element(find.text('Lavender'))).colorScheme.primary;
+    await tester.tap(find.text('Lavender'));
+    await tester.pumpAndSettle();
+    expect(session.palette, LumaPalette.lavender);
+    expect(Theme.of(tester.element(find.text('Lavender'))).colorScheme.primary, isNot(before));
+    expect(LumaPalette.byName('lavender'), LumaPalette.lavender); // read back from storage on the next start
   });
 }
 

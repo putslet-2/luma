@@ -29,8 +29,8 @@ class LumaApp extends StatelessWidget {
     return MaterialApp(
       title: 'Luma',
       debugShowCheckedModeBanner: false,
-      theme: lumaTheme(Brightness.light, highContrast: session.highContrast, largeTargets: session.largeTargets),
-      darkTheme: lumaTheme(Brightness.dark, highContrast: session.highContrast, largeTargets: session.largeTargets),
+      theme: lumaTheme(Brightness.light, highContrast: session.highContrast, largeTargets: session.largeTargets, palette: session.palette),
+      darkTheme: lumaTheme(Brightness.dark, highContrast: session.highContrast, largeTargets: session.largeTargets, palette: session.palette),
       // Luma's text-size choice multiplies the phone's own accessibility text size (capped so layouts stay usable).
       builder: (context, child) {
         final media = MediaQuery.of(context);

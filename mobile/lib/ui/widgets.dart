@@ -2,26 +2,25 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../state/session.dart';
+import 'palettes.dart';
 
-/// App theme. [highContrast] uses near-black/white surfaces, strong text and borders (WCAG AAA contrast for
-/// body text); [largeTargets] makes buttons, chips and fields bigger and easier to tap.
-ThemeData lumaTheme(Brightness brightness, {bool highContrast = false, bool largeTargets = false}) {
+export 'palettes.dart';
+
+/// App theme in the chosen [palette]. [highContrast] uses near-black/white surfaces, strong text and borders (WCAG AAA
+/// contrast for body text); [largeTargets] makes buttons, chips and fields bigger and easier to tap.
+ThemeData lumaTheme(Brightness brightness, {bool highContrast = false, bool largeTargets = false, LumaPalette palette = LumaPalette.green}) {
   final dark = brightness == Brightness.dark;
-  var scheme = ColorScheme.fromSeed(
-    seedColor: const Color(0xFF2F7D6D),
-    brightness: brightness,
-    surface: dark ? const Color(0xFF121715) : const Color(0xFFFAF7F2),
-  );
+  var scheme = ColorScheme.fromSeed(seedColor: palette.seed, brightness: brightness, surface: dark ? palette.darkSurface : palette.lightSurface);
   if (highContrast) {
     scheme = scheme.copyWith(
       surface: dark ? Colors.black : Colors.white,
       onSurface: dark ? Colors.white : Colors.black,
       onSurfaceVariant: dark ? const Color(0xFFE6E6E6) : const Color(0xFF1F1F1F),
-      primary: dark ? const Color(0xFF7FF5DD) : const Color(0xFF00473D),
+      primary: dark ? palette.hcDarkPrimary : palette.hcLightPrimary,
       onPrimary: dark ? Colors.black : Colors.white,
-      primaryContainer: dark ? const Color(0xFF00473D) : const Color(0xFFCFF5EC),
+      primaryContainer: dark ? palette.hcDarkContainer : palette.hcLightContainer,
       onPrimaryContainer: dark ? Colors.white : Colors.black,
-      secondaryContainer: dark ? const Color(0xFF1F3D37) : const Color(0xFFB8EADF),
+      secondaryContainer: dark ? (palette.hcDarkSecondary ?? palette.hcDarkContainer) : (palette.hcLightSecondary ?? palette.hcLightContainer),
       onSecondaryContainer: dark ? Colors.white : Colors.black,
       outline: dark ? Colors.white : Colors.black,
       outlineVariant: dark ? const Color(0xFFBDBDBD) : const Color(0xFF424242),
@@ -38,7 +37,7 @@ ThemeData lumaTheme(Brightness brightness, {bool highContrast = false, bool larg
     visualDensity: largeTargets ? const VisualDensity(horizontal: 2, vertical: 2) : VisualDensity.standard,
     cardTheme: CardThemeData(
       elevation: 0,
-      color: highContrast ? scheme.surface : (dark ? const Color(0xFF1B2220) : Colors.white),
+      color: highContrast ? scheme.surface : (dark ? palette.darkCard : Colors.white),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
         side: BorderSide(color: highContrast ? scheme.outline : scheme.outlineVariant.withValues(alpha: 0.5), width: borderWidth),
@@ -165,7 +164,8 @@ class Badge2 extends StatelessWidget {
   final bool accent;
   @override
   Widget build(BuildContext context) {
-    final color = accent ? const Color(0xFFC9803D) : Theme.of(context).colorScheme.primary;
+    // Accent badges ("estimated portion") use the palette's tertiary colour, which keeps readable contrast on cards.
+    final color = accent ? Theme.of(context).colorScheme.tertiary : Theme.of(context).colorScheme.primary;
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
@@ -344,6 +344,8 @@ class DisplayControls extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         textSize,
+        const SizedBox(height: 16),
+        const PaletteChoice(),
         const SizedBox(height: 8),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
@@ -361,6 +363,39 @@ class DisplayControls extends StatelessWidget {
         ),
         Muted(s.t('displayHint')),
       ],
+    );
+  }
+}
+
+/// The app's colours, each shown with a colour dot. Stored on the device.
+class PaletteChoice extends StatelessWidget {
+  const PaletteChoice({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<Session>();
+    return Semantics(
+      container: true,
+      label: s.t('colours'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(padding: const EdgeInsets.only(bottom: 6), child: Label(s.t('colours'))),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final p in LumaPalette.values)
+                ChoiceChip(
+                  avatar: ExcludeSemantics(child: CircleAvatar(backgroundColor: p.seed)),
+                  label: Text(s.t('palette_${p.name}')),
+                  selected: s.palette == p,
+                  onSelected: (_) => s.setPalette(p),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
