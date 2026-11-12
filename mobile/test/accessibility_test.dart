@@ -88,6 +88,20 @@ final _target = Target.fromJson({
   'explanation': ['Your estimated resting energy use is about 1509 kcal/day. This is an estimate, not an eating target.'],
 });
 
+final _referenceOnlyTarget = Target.fromJson({
+  'safetyStatus': 'Approved',
+  'dailyCalories': 1470,
+  'minimumCaloriesInRange': 1440,
+  'maximumCaloriesInRange': 1540,
+  'proteinGrams': 120,
+  'carbohydrateGrams': 137,
+  'fatGrams': 49,
+  'fibreGrams': 25,
+  'ruleSetClinicallyReviewed': false,
+  'macros': {'isPrescriptive': false, 'referenceStatus': 'OutsideReference'},
+  'explanation': ['These protein, fat and carbohydrate amounts are shown as a reference only, not as targets.'],
+});
+
 final _food = Food.fromJson({
   'id': 'f1',
   'name': 'Rice, white, cooked, no added salt',
@@ -199,6 +213,19 @@ void main() {
     'profile form': () => Scaffold(
       body: AppPage(children: [ProfileForm(onSaved: (_) {})]),
     ),
+    'profile form (strength training, reference weight)': () => Scaffold(
+      body: AppPage(
+        children: [
+          ProfileForm(
+            initial: const {'measurementSystem': 'Metric', 'exerciseType': 'Strength', 'exerciseSessionsPerWeek': 3, 'referenceWeightKg': 85},
+            onSaved: (_) {},
+          ),
+        ],
+      ),
+    ),
+    'targets (macros as reference only)': () => Scaffold(
+      body: AppPage(children: [TargetSummary(target: _referenceOnlyTarget, initiallyOpen: true)]),
+    ),
   };
 
   for (final scale in [2.0, 3.0]) {
@@ -211,6 +238,33 @@ void main() {
       }
     }
   }
+
+  testWidgets('non-prescriptive macros say they are a reference, not targets', (tester) async {
+    await pumpAt(tester, Scaffold(body: AppPage(children: [TargetSummary(target: _referenceOnlyTarget)])), scale: 1.0);
+    expect(find.textContaining('reference only, not as targets'), findsOneWidget);
+    await pumpAt(tester, Scaffold(body: AppPage(children: [TargetSummary(target: _target)])), scale: 1.0);
+    expect(find.textContaining('reference only, not as targets'), findsNothing);
+  });
+
+  testWidgets('profile form keeps exercise and reference weight', (tester) async {
+    await pumpAt(
+      tester,
+      Scaffold(
+        body: AppPage(
+          children: [
+            ProfileForm(
+              initial: const {'measurementSystem': 'Metric', 'exerciseType': 'Strength', 'exerciseSessionsPerWeek': 3, 'referenceWeightKg': 85},
+              onSaved: (_) {},
+            ),
+          ],
+        ),
+      ),
+      scale: 1.0,
+    );
+    expect(find.text('Sessions per week'), findsOneWidget);
+    expect(find.widgetWithText(TextField, '3'), findsOneWidget);
+    expect(find.widgetWithText(TextField, '85'), findsOneWidget);
+  });
 
   testWidgets('screen readers hear nutrient progress as one sentence', (tester) async {
     final handle = tester.ensureSemantics();

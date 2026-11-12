@@ -68,6 +68,9 @@ public sealed class WeeklyReviewRules
     public int MinimumWeighInsPerWeek { get; set; } = 2;
     public int MinimumDiaryDaysPerWeek { get; set; } = 4;
 
+    /// <summary>Distinct weigh-in days needed before a trend is computed at all. A single weigh-in never changes a target.</summary>
+    public int MinimumWeighInDaysForTrend { get; set; } = 4;
+
     /// <summary>A weigh-in further than this fraction from the window median is treated as unreliable.</summary>
     public double OutlierFractionFromMedian { get; set; } = 0.05;
 
@@ -152,7 +155,7 @@ public sealed class WeeklyProgressReviewService(
         var totalDays = Math.Max(1, periodEnd.DayNumber - periodStart.DayNumber + 1);
         var diaryCompleteness = Math.Round(weeks.Sum(w => w.DiaryDaysLogged) / (double)totalDays, 2);
         var weeksWithAverage = weeks.Count(w => w.AverageWeightKg is not null);
-        double? trend = weeksWithAverage >= 2 && daily.Count >= 4 ? Math.Round(SlopePerDay(daily) * 7, 3) : null;
+        double? trend = weeksWithAverage >= 2 && daily.Count >= Math.Max(2, rules.MinimumWeighInDaysForTrend) ? Math.Round(SlopePerDay(daily) * 7, 3) : null;
 
         if (weeks.Any(w => w.WeighIns < rules.MinimumWeighInsPerWeek)) issues.Add("few_weigh_ins");
         if (weeks.Any(w => w.DiaryDaysLogged < rules.MinimumDiaryDaysPerWeek)) issues.Add("incomplete_food_diary");

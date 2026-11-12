@@ -31,7 +31,25 @@ public sealed record CoachContext(
     IReadOnlyList<string> TargetExplanation,
     WeeklyReviewStatus? LatestReviewStatus,
     IReadOnlyList<string> LatestReviewExplanation,
-    CoachFasting? Fasting = null);
+    CoachFasting? Fasting = null,
+    CoachMacros? OfficialMacros = null);
+
+/// <summary>
+/// Read-only projection of the engine's validated <see cref="MacroCalculationResult"/>. The coach may explain it and
+/// plan meals around it, never change it. The reference weight itself is left out (data minimisation); the method,
+/// factor and flags are kept so the coach can explain them.
+/// </summary>
+public sealed record CoachMacros(
+    MacroPreference Strategy, int ProteinGrams, int FatGrams, int CarbohydrateGrams, int FibreGrams,
+    double ProteinPercentOfEnergy, double FatPercentOfEnergy, double CarbohydratePercentOfEnergy,
+    double ProteinGramsPerKg, ReferenceWeightMethod ReferenceWeightMethod, MacroReferenceStatus ReferenceStatus,
+    bool IsPrescriptive, bool ProfessionalReviewRecommended, IReadOnlyList<string> Flags)
+{
+    public static CoachMacros From(MacroCalculationResult m) => new(
+        m.Strategy, m.ProteinGrams, m.FatGrams, m.CarbohydrateGrams, m.FibreGrams,
+        m.ProteinPercentOfEnergy, m.FatPercentOfEnergy, m.CarbohydratePercentOfEnergy,
+        m.ProteinBasis.AppliedGramsPerKg, m.ProteinBasis.Method, m.ReferenceStatus, m.IsPrescriptive, m.ProfessionalReviewRecommended, m.Flags);
+}
 
 /// <summary>The user's own fasting plan, only when they chose one and are eligible.</summary>
 public sealed record CoachFasting(string Protocol, int FastingHours, string EatingWindowStart, bool FastRunning, double? HoursIntoFast);
@@ -105,7 +123,8 @@ public sealed class CoachService(
             profile.DietaryPreferences.Select(d => d.Code).ToList(), profile.Allergies.Select(a => a.Allergen).ToList(),
             target?.SafetyStatus ?? SafetyStatus.InsufficientData, official,
             official is null ? null : day.Totals, remaining, target?.Explanation ?? [],
-            reviewResult?.Status, reviewResult is null ? [] : ExplanationText.RenderAll(reviewResult.Explanation, language), coachFasting);
+            reviewResult?.Status, reviewResult is null ? [] : ExplanationText.RenderAll(reviewResult.Explanation, language), coachFasting,
+            official is not null && target?.Macros is { } macros ? CoachMacros.From(macros) : null);
     }
 
     public static string SystemPrompt(CoachContext c)
@@ -123,6 +142,12 @@ public sealed class CoachService(
               If the user asks to change their targets, explain that targets come from their profile and the weekly
               review, which they can update in the app.
               The calorie range is flexibility, not a goal: never encourage eating more just to reach its upper end.
+              OFFICIAL_MACROS (CONTEXT.officialMacros) is the validated macro result. Explain it as it is; never
+              recalculate it or propose other protein, fat, carbohydrate or fibre amounts. If
+              officialMacros.isPrescriptive is false, describe the macro grams as reference amounts only, not targets,
+              and suggest a registered dietitian for personal amounts. If the flags include "protein_review_available",
+              you may say that a professional can review whether more protein suits their training; never tell them to
+              eat more protein than the official amount.
               """;
 
         return $"""

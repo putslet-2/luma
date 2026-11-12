@@ -13,11 +13,16 @@ class Target {
       fat = _i(j['fatGrams']),
       fibre = _i(j['fibreGrams']),
       clinicallyReviewed = j['ruleSetClinicallyReviewed'] as bool? ?? false,
+      macrosPrescriptive = (j['macros'] as Map<String, dynamic>?)?['isPrescriptive'] as bool? ?? true,
       explanation = _strings(j['explanation']);
 
   final String safetyStatus;
   final int? dailyCalories, minCalories, maxCalories, protein, carbohydrate, fat, fibre;
   final bool clinicallyReviewed;
+
+  /// False when the engine could not fit protein, fat and carbohydrate inside the validated reference ranges:
+  /// the grams are then references, not targets.
+  final bool macrosPrescriptive;
   final List<String> explanation;
   bool get approved => safetyStatus == 'Approved' && dailyCalories != null;
 }

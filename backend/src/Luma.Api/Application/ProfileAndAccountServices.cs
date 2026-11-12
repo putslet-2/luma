@@ -225,6 +225,8 @@ public sealed record ProfileRequest
     public PrimaryGoal? PrimaryGoal { get; init; }
     public MacroPreference MacroPreference { get; init; } = MacroPreference.Balanced;
     public DietaryPattern DietaryPattern { get; init; } = DietaryPattern.Omnivore;
+    public ExerciseType? ExerciseType { get; init; }
+    [Range(0, 14)] public int? ExerciseSessionsPerWeek { get; init; }
     [MaxLength(20)] public List<string> DietaryPreferences { get; init; } = [];
     [MaxLength(30)] public List<string> Allergies { get; init; } = [];
     public bool SafetyQuestionnaireCompleted { get; init; }
@@ -236,7 +238,8 @@ public sealed record ProfileResponse(
     double? HeightFeet, double? HeightInches, double? CurrentWeightLb, double? TargetWeightLb,
     PhysiologicalCalculationProfile? PhysiologicalCalculationProfile, ActivityLevel? ActivityLevel, PrimaryGoal? PrimaryGoal,
     MacroPreference MacroPreference, DietaryPattern DietaryPattern, IReadOnlyList<string> DietaryPreferences, IReadOnlyList<string> Allergies,
-    bool SafetyQuestionnaireCompleted, IReadOnlyList<SafetyFlag> SafetyFlags);
+    bool SafetyQuestionnaireCompleted, IReadOnlyList<SafetyFlag> SafetyFlags,
+    double? ReferenceWeightKg = null, double? ReferenceWeightLb = null, ExerciseType? ExerciseType = null, int? ExerciseSessionsPerWeek = null);
 
 public sealed record ProfileUpdateResponse(ProfileResponse Profile, TargetResponse Target);
 
@@ -269,6 +272,9 @@ public sealed class ProfileService(LumaDbContext db, NutritionTargetService targ
         p.HeightCm = m.HeightCm is { } h ? Math.Round(h, 2) : null;
         p.CurrentWeightKg = m.WeightKg is { } w ? Math.Round(w, 3) : null;
         p.TargetWeightKg = m.TargetWeightKg is { } t ? Math.Round(t, 3) : null;
+        p.ReferenceWeightKg = m.ReferenceWeightKg is { } rw ? Math.Round(rw, 3) : null;
+        p.ExerciseType = r.ExerciseType;
+        p.ExerciseSessionsPerWeek = r.ExerciseSessionsPerWeek;
         p.PhysiologicalProfile = r.PhysiologicalCalculationProfile;
         p.ActivityLevel = r.ActivityLevel;
         p.PrimaryGoal = r.PrimaryGoal;
@@ -305,7 +311,9 @@ public sealed class ProfileService(LumaDbContext db, NutritionTargetService targ
             p.TargetWeightKg is { } t ? Math.Round(UnitConversion.KgToPounds(t), 1) : null,
             p.PhysiologicalProfile, p.ActivityLevel, p.PrimaryGoal, p.MacroPreference, p.DietaryPattern,
             p.DietaryPreferences.Select(d => d.Code).ToList(), p.Allergies.Select(a => a.Allergen).ToList(),
-            p.SafetyQuestionnaireCompleted, p.SafetyFlags);
+            p.SafetyQuestionnaireCompleted, p.SafetyFlags,
+            p.ReferenceWeightKg, p.ReferenceWeightKg is { } rw ? Math.Round(UnitConversion.KgToPounds(rw), 1) : null,
+            p.ExerciseType, p.ExerciseSessionsPerWeek);
     }
 }
 

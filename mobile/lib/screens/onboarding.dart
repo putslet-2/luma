@@ -17,6 +17,7 @@ const activityLevels = ['Sedentary', 'LightlyActive', 'ModeratelyActive', 'VeryA
 const goals = ['LoseWeight', 'MaintainWeight', 'GainWeight', 'ImproveEatingHabits'];
 const macroPreferences = ['Balanced', 'HigherProtein', 'LowerCarbohydrate', 'HigherCarbohydrate'];
 const dietaryPatterns = ['Omnivore', 'Pescatarian', 'Vegetarian', 'Vegan'];
+const exerciseTypes = ['None', 'Endurance', 'Strength', 'Mixed'];
 
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
@@ -84,10 +85,10 @@ class ProfileForm extends StatefulWidget {
 
 class _ProfileFormState extends State<ProfileForm> {
   late String _system;
-  late final TextEditingController _dob, _heightCm, _feet, _inches, _weight, _targetWeight, _allergies, _prefs;
+  late final TextEditingController _dob, _heightCm, _feet, _inches, _weight, _targetWeight, _referenceWeight, _sessions, _allergies, _prefs;
   String _calcProfile = 'None';
   String? _activity, _goal;
-  String _macro = 'Balanced', _diet = 'Omnivore';
+  String _macro = 'Balanced', _diet = 'Omnivore', _exercise = 'None';
   final Set<String> _flags = {};
   bool _noneApply = false, _saving = false;
   String? _error;
@@ -106,6 +107,9 @@ class _ProfileFormState extends State<ProfileForm> {
     _inches = TextEditingController(text: _s(p['heightInches']));
     _weight = TextEditingController(text: _s(metric ? p['currentWeightKg'] : p['currentWeightLb']));
     _targetWeight = TextEditingController(text: _s(metric ? p['targetWeightKg'] : p['targetWeightLb']));
+    _referenceWeight = TextEditingController(text: _s(metric ? p['referenceWeightKg'] : p['referenceWeightLb']));
+    _exercise = p['exerciseType'] as String? ?? 'None';
+    _sessions = TextEditingController(text: _s(p['exerciseSessionsPerWeek']));
     _allergies = TextEditingController(text: (p['allergies'] as List? ?? const []).join(', '));
     _prefs = TextEditingController(text: (p['dietaryPreferences'] as List? ?? const []).join(', '));
     _calcProfile = p['physiologicalCalculationProfile'] as String? ?? 'None';
@@ -130,14 +134,22 @@ class _ProfileFormState extends State<ProfileForm> {
       _error = null;
     });
     final measurements = _system == 'Metric'
-        ? {'system': 'Metric', 'heightCm': parseNum(_heightCm.text), 'weightKg': parseNum(_weight.text), 'targetWeightKg': parseNum(_targetWeight.text)}
+        ? {
+            'system': 'Metric',
+            'heightCm': parseNum(_heightCm.text),
+            'weightKg': parseNum(_weight.text),
+            'targetWeightKg': parseNum(_targetWeight.text),
+            'referenceWeightKg': parseNum(_referenceWeight.text),
+          }
         : {
             'system': 'Imperial',
             'heightFeet': parseNum(_feet.text),
             'heightInches': parseNum(_inches.text),
             'weightLb': parseNum(_weight.text),
             'targetWeightLb': parseNum(_targetWeight.text),
+            'referenceWeightLb': parseNum(_referenceWeight.text),
           };
+    final exercising = _exercise != 'None';
     try {
       final target = await context.api.saveProfile({
         'dateOfBirth': RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(_dob.text.trim()) ? _dob.text.trim() : null,
@@ -146,6 +158,8 @@ class _ProfileFormState extends State<ProfileForm> {
         'activityLevel': _activity,
         'primaryGoal': _goal,
         'macroPreference': _macro,
+        'exerciseType': exercising ? _exercise : null,
+        'exerciseSessionsPerWeek': exercising ? parseNum(_sessions.text)?.round() : null,
         'dietaryPattern': _diet,
         'dietaryPreferences': _list(_prefs.text),
         'allergies': _list(_allergies.text),
@@ -196,6 +210,11 @@ class _ProfileFormState extends State<ProfileForm> {
               ),
             TextField(controller: _weight, keyboardType: numKeyboard, decoration: dec('${context.t('currentWeight')} (${metric ? 'kg' : 'lb'})')),
             TextField(controller: _targetWeight, keyboardType: numKeyboard, decoration: dec(context.t('targetWeight'))),
+            TextField(
+              controller: _referenceWeight,
+              keyboardType: numKeyboard,
+              decoration: dec('${context.t('referenceWeight')} (${metric ? 'kg' : 'lb'})').copyWith(helperText: context.t('referenceWeightHelp'), helperMaxLines: 3),
+            ),
             Choice<String>(
               label: context.t('calcProfile'),
               help: context.t('calcProfileHelp'),
@@ -213,6 +232,15 @@ class _ProfileFormState extends State<ProfileForm> {
               value: _activity,
               onChanged: (v) => setState(() => _activity = v),
             ),
+            Choice<String>(
+              label: context.t('exerciseType'),
+              help: context.t('exerciseHelp'),
+              options: {for (final e in exerciseTypes) e: context.t('Exercise_$e')},
+              value: _exercise,
+              onChanged: (v) => setState(() => _exercise = v),
+            ),
+            if (_exercise != 'None')
+              TextField(controller: _sessions, keyboardType: TextInputType.number, decoration: dec(context.t('exerciseSessions'))),
             Choice<String>(
               label: context.t('goal'),
               options: {for (final g in goals) g: context.t('Goal_$g')},
@@ -333,6 +361,7 @@ class _TargetSummaryState extends State<TargetSummary> {
               macro(context.t('fibre'), t.fibre),
             ],
           ),
+          if (!t.macrosPrescriptive) Muted(context.t('macrosReferenceOnly')),
           if (!t.clinicallyReviewed) Badge2(context.t('provisional'), accent: true),
           InkWell(
             onTap: () => setState(() => _open = !_open),

@@ -208,4 +208,27 @@ public class WeeklyProgressReviewServiceTests
             Assert.DoesNotMatch(@"\{\w+\}", ExplanationText.Render(e, "pt-BR"));
         }
     }
+
+    [Fact]
+    public void FewerWeighInDaysThanRequired_NeverProducesATrend()
+    {
+        var req = Request(Adult(), 80, 0);
+        var sparse = req with { Weights = req.Weights.Where((_, i) => i % 9 == 0).ToList() }; // 4 weigh-ins over 28 days
+        var rules = new WeeklyReviewRules { MinimumWeighInDaysForTrend = 5, MinimumWeighInsPerWeek = 1 };
+        var r = Service(rules: rules).Review(sparse);
+        Assert.Null(r.TrendKgPerWeek);
+        Assert.Null(r.Proposal);
+        Assert.False(r.RequiresUserConfirmation);
+    }
+
+    [Fact]
+    public void Proposal_IsRevalidatedByTheMacroEngine()
+    {
+        var r = Service().Review(Request(Adult(), 80, 0));
+        var proposed = r.Proposal!.ProposedTarget;
+        Assert.Equal(96, proposed.ProteinGrams); // protein follows reference weight, not calories
+        Assert.Equal(25, proposed.FibreGrams);
+        Assert.InRange(MacroCalculator.MacroEnergyKcal(proposed.ProteinGrams, proposed.CarbohydrateGrams, proposed.FatGrams),
+            proposed.DailyCalories - 2, proposed.DailyCalories + 2);
+    }
 }

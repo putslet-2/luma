@@ -14,6 +14,15 @@ Food food({String baseUnit = 'Gram', List<Map<String, dynamic>> portions = const
 });
 
 void main() {
+  group('Target macros', () {
+    test('macros are prescriptive unless the engine says otherwise', () {
+      final base = {'safetyStatus': 'Approved', 'dailyCalories': 2350, 'proteinGrams': 96, 'fibreGrams': 25};
+      expect(Target.fromJson(base).macrosPrescriptive, isTrue); // results stored before calculation 1.1.0
+      expect(Target.fromJson({...base, 'macros': {'isPrescriptive': true}}).macrosPrescriptive, isTrue);
+      expect(Target.fromJson({...base, 'macros': {'isPrescriptive': false}}).macrosPrescriptive, isFalse);
+    });
+  });
+
   group('DraftEntry', () {
     test('grams use database values per 100 g', () {
       final e = DraftEntry(detectedName: 'banana', food: food(), quantity: 120, unit: 'Gram');

@@ -7,6 +7,7 @@
 | `backend/src/Luma.Infrastructure` | Entities, `LumaDbContext` (schemas `account` / `health` / `nutrition`, encrypted columns), USDA client (search, portions, barcode), Claude coach + meal-understanding clients, encrypted photo store |
 | `backend/src/Luma.Api` | Controllers (thin), application services, JWT auth, consent policy, rate limits, GDPR export/delete |
 | `backend/docs/nutrition-calculation-assumptions.md` | Every formula, threshold and assumption |
+| `backend/docs/balanced-macro/` | Balanced Macro Personalization Engine (spec v1.1): audit, calculation, safety validation report, example API responses |
 | `backend/data/food-datasets/` | Official Ciqual (France) and TACO (Brazil) tables, imported at startup; licences in its README |
 | `mobile/` | Flutter app (iOS, Android, web), English + Português |
 
@@ -56,11 +57,11 @@ The web port must be 8081 in development because that is the origin the API allo
 ### Test
 
 ```bash
-cd backend && dotnet test            # 358 unit tests + 132 integration tests (uses database luma_test)
+cd backend && dotnet test            # 1004 unit tests + 140 integration tests (uses database luma_test)
 ```
 
 ```bash
-cd mobile && flutter analyze && flutter test   # 135 tests, incl. large-text layouts, screen-reader labels, contrast
+cd mobile && flutter analyze && flutter test   # 146 tests, incl. large-text layouts, screen-reader labels, contrast
 ```
 
 ## API
@@ -76,6 +77,16 @@ cd mobile && flutter analyze && flutter test   # 135 tests, incl. large-text lay
 `GET /api/progress/weekly` · `GET /api/dashboard` · `GET /api/fasting` · `PUT|DELETE /api/fasting/plan` · `POST /api/fasting/start|end` · `GET /api/membership` · `POST /api/webhooks/revenuecat` · `POST /api/coach/messages` · `GET /api/me/export` · `DELETE /api/me`
 
 Send `Accept-Language: pt-BR` for Portuguese explanations.
+
+## Balanced macros (calculation 1.1.0)
+
+Targets carry a `macros` object: protein from 1.2–1.6 g/kg of a **reference weight** (never current weight with
+obesity; an optional validated `referenceWeightKg`/`referenceWeightLb` can be saved on the profile), fat 30 % by
+default (20–35 %), carbohydrate as the remaining energy checked against the EFSA 45–60 % reference, and 25 g fibre a
+day tracked separately. Optional `exerciseType` and `exerciseSessionsPerWeek` on the profile fine-tune protein only;
+above 1.6 g/kg active users get a `proteinReview` item, never an automatic increase. When no validated split fits,
+the grams are shown as a reference only (`isPrescriptive: false`). The coach gets this validated result read-only.
+Details: [`backend/docs/balanced-macro/`](backend/docs/balanced-macro/02-calculation.md).
 
 ## Smart food logging (Sprint 2)
 

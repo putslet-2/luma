@@ -41,6 +41,42 @@ public enum MacroPreference
     HigherCarbohydrate,
 }
 
+/// <summary>Main type of planned exercise. Used only to personalise protein within the validated range.</summary>
+public enum ExerciseType
+{
+    None,
+    Endurance,
+    Strength,
+    Mixed,
+}
+
+/// <summary>Which weight protein was based on (stored with every calculation).</summary>
+public enum ReferenceWeightMethod
+{
+    /// <summary>Current weight; used only when BMI is at or below the obesity threshold.</summary>
+    CurrentWeight,
+
+    /// <summary>Adjusted body weight; used when BMI is above the obesity threshold.</summary>
+    AdjustedBodyWeight,
+
+    /// <summary>A validated reference weight entered on the profile (e.g. agreed with a professional).</summary>
+    Provided,
+}
+
+/// <summary>How the carbohydrate share compares with the EFSA reference intake range (reference only).</summary>
+public enum MacroReferenceStatus
+{
+    /// <summary>The configured distribution falls inside the reference range.</summary>
+    WithinReference,
+
+    /// <summary>A validated alternative (fat and/or protein inside their own ranges) was applied and is explained.</summary>
+    AdjustedWithinRules,
+
+    /// <summary>No validated alternative fits. Values are shown as non-prescriptive references and
+    /// professional review is recommended.</summary>
+    OutsideReference,
+}
+
 public enum DietaryPattern
 {
     Omnivore,

@@ -27,11 +27,12 @@ public class MacroCalculatorTests
 
         var t = r.Target!;
         var energy = MacroCalculator.MacroEnergyKcal(t.ProteinGrams, t.CarbohydrateGrams, t.FatGrams);
-        Assert.InRange(energy, t.DailyCalories - 5, t.DailyCalories + 5);
+        Assert.InRange(energy, t.DailyCalories - 2, t.DailyCalories + 2);
         Assert.True(t.ProteinGrams > 0 && t.FatGrams > 0 && t.CarbohydrateGrams > 0);
-        Assert.True(t.FibreGrams <= t.CarbohydrateGrams, "fibre is part of carbohydrate");
-        Assert.True(t.ProteinGrams * 4 <= t.DailyCalories * 0.35 + 4, "protein within max energy share");
+        Assert.Equal(25, t.FibreGrams); // fixed daily amount, separate from the macros
+        Assert.InRange(r.Macros!.ProteinBasis.AppliedGramsPerKg, 1.19, 1.61);
         Assert.True(t.FatGrams * 9 >= t.DailyCalories * 0.20 - 9, "fat above minimum share");
+        Assert.True(t.FatGrams * 9 <= t.DailyCalories * 0.35 + 9, "fat below maximum share");
     }
 
     [Fact]
@@ -40,7 +41,7 @@ public class MacroCalculatorTests
         var t = Calc(Adult()).Target!; // 2350 kcal, 80 kg
         Assert.Equal(96, t.ProteinGrams);   // 1.2 g/kg
         Assert.Equal(78, t.FatGrams);       // 30% of 2350 / 9 = 78.3
-        Assert.Equal(33, t.FibreGrams);     // 14 g / 1000 kcal
+        Assert.Equal(25, t.FibreGrams);     // fixed 25 g/day
         Assert.Equal(316, t.CarbohydrateGrams); // (2350 - 384 - 702) / 4
     }
 
@@ -62,17 +63,19 @@ public class MacroCalculatorTests
         var t = r.Target!;
         // weight at BMI 25 = 76.56; adjusted = 76.56 + 0.25*(140-76.56) = 92.42 -> 1.2 g/kg = 111
         Assert.Equal(111, t.ProteinGrams);
-        Assert.Contains(r.Explanation, e => e.Code == "protein_uses_adjusted_weight");
+        Assert.Contains(r.Explanation, e => e.Code == "protein_reference_weight_adjusted");
+        Assert.Equal(ReferenceWeightMethod.AdjustedBodyWeight, r.Macros!.ProteinBasis.Method);
+        Assert.Equal(92.4, r.Macros.ProteinBasis.ReferenceWeightKg);
     }
 
     [Fact]
     public void MacroDistribution_IsConfigurable()
     {
         var rules = new NutritionRuleSet();
-        rules.MacroDistributions[MacroPreference.Balanced] = new MacroDistributionRule { ProteinGramsPerKg = 1.0, FatFractionOfEnergy = 0.35 };
+        rules.MacroDistributions[MacroPreference.Balanced] = new MacroDistributionRule { ProteinGramsPerKg = 1.4, FatFractionOfEnergy = 0.35 };
         var t = Calc(Adult(), rules: rules).Target!;
-        Assert.Equal(80, t.ProteinGrams);
-        Assert.Equal(91, t.FatGrams);
+        Assert.Equal(112, t.ProteinGrams);
+        Assert.Equal(91, t.FatGrams); // 2350 x 0.35 / 9 = 91.4
     }
 }
 

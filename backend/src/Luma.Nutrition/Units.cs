@@ -22,15 +22,17 @@ public sealed record BodyMeasurementInput
     public double? HeightCm { get; init; }
     public double? WeightKg { get; init; }
     public double? TargetWeightKg { get; init; }
+    public double? ReferenceWeightKg { get; init; }
 
     // Imperial
     public double? HeightFeet { get; init; }
     public double? HeightInches { get; init; }
     public double? WeightLb { get; init; }
     public double? TargetWeightLb { get; init; }
+    public double? ReferenceWeightLb { get; init; }
 }
 
-public sealed record NormalizedMeasurements(double? HeightCm, double? WeightKg, double? TargetWeightKg);
+public sealed record NormalizedMeasurements(double? HeightCm, double? WeightKg, double? TargetWeightKg, double? ReferenceWeightKg = null);
 
 public static class MeasurementNormalizer
 {
@@ -44,7 +46,8 @@ public static class MeasurementNormalizer
 
         if (input.System == MeasurementSystem.Metric)
         {
-            if (input.HeightFeet is not null || input.HeightInches is not null || input.WeightLb is not null || input.TargetWeightLb is not null)
+            if (input.HeightFeet is not null || input.HeightInches is not null || input.WeightLb is not null || input.TargetWeightLb is not null ||
+                input.ReferenceWeightLb is not null)
             {
                 errors.Add(new ValidationError("measurements", "mixed_unit_systems"));
             }
@@ -52,10 +55,11 @@ public static class MeasurementNormalizer
             CheckFinite(input.HeightCm, "heightCm", errors);
             CheckFinite(input.WeightKg, "weightKg", errors);
             CheckFinite(input.TargetWeightKg, "targetWeightKg", errors);
-            return (new NormalizedMeasurements(input.HeightCm, input.WeightKg, input.TargetWeightKg), errors);
+            CheckFinite(input.ReferenceWeightKg, "referenceWeightKg", errors);
+            return (new NormalizedMeasurements(input.HeightCm, input.WeightKg, input.TargetWeightKg, input.ReferenceWeightKg), errors);
         }
 
-        if (input.HeightCm is not null || input.WeightKg is not null || input.TargetWeightKg is not null)
+        if (input.HeightCm is not null || input.WeightKg is not null || input.TargetWeightKg is not null || input.ReferenceWeightKg is not null)
         {
             errors.Add(new ValidationError("measurements", "mixed_unit_systems"));
         }
@@ -64,6 +68,7 @@ public static class MeasurementNormalizer
         CheckFinite(input.HeightInches, "heightInches", errors);
         CheckFinite(input.WeightLb, "weightLb", errors);
         CheckFinite(input.TargetWeightLb, "targetWeightLb", errors);
+        CheckFinite(input.ReferenceWeightLb, "referenceWeightLb", errors);
 
         if (input.HeightInches is < 0 or >= 12 && input.HeightFeet is not null)
         {
@@ -78,7 +83,8 @@ public static class MeasurementNormalizer
 
         var weightKg = input.WeightLb is { } lb ? UnitConversion.PoundsToKg(lb) : (double?)null;
         var targetKg = input.TargetWeightLb is { } tlb ? UnitConversion.PoundsToKg(tlb) : (double?)null;
-        return (new NormalizedMeasurements(heightCm, weightKg, targetKg), errors);
+        var referenceKg = input.ReferenceWeightLb is { } rlb ? UnitConversion.PoundsToKg(rlb) : (double?)null;
+        return (new NormalizedMeasurements(heightCm, weightKg, targetKg, referenceKg), errors);
     }
 
     private static void CheckFinite(double? value, string field, List<ValidationError> errors)

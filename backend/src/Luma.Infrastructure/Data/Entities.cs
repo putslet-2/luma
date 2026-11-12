@@ -68,6 +68,11 @@ public sealed class UserProfile : Entity
     public ActivityLevel? ActivityLevel { get; set; }
     public PrimaryGoal? PrimaryGoal { get; set; }
     public double? TargetWeightKg { get; set; }
+
+    /// <summary>Optional protein reference weight (validated by the engine).</summary>
+    public double? ReferenceWeightKg { get; set; }
+    public ExerciseType? ExerciseType { get; set; }
+    public int? ExerciseSessionsPerWeek { get; set; }
     public MacroPreference MacroPreference { get; set; } = MacroPreference.Balanced;
     public DietaryPattern DietaryPattern { get; set; } = DietaryPattern.Omnivore;
     public bool SafetyQuestionnaireCompleted { get; set; }

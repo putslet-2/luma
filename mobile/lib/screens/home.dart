@@ -167,6 +167,7 @@ class _TodayScreenState extends State<TodayScreen> {
                 NutrientBar(label: context.t('carbohydrate'), consumed: data.consumed.carbohydrate, target: target.carbohydrate),
                 NutrientBar(label: context.t('fat'), consumed: data.consumed.fat, target: target.fat),
                 NutrientBar(label: context.t('fibre'), consumed: data.consumed.fibre, target: target.fibre),
+                if (!target.macrosPrescriptive) Muted(context.t('macrosReferenceOnly')),
               ],
             )
           else if (target != null)

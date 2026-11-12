@@ -13,7 +13,7 @@ public interface INutritionCalculationService
 public sealed class NutritionCalculationService(NutritionRuleSet rules, TimeProvider clock) : INutritionCalculationService
 {
     public const string CalculationMethod = "MifflinStJeor1990 x ActivityFactor";
-    public const string CalculationVersion = "1.0.0";
+    public const string CalculationVersion = "1.1.0"; // 1.1.0: Balanced Macro Personalization Engine (spec v1.1)
 
     public NutritionCalculationResult Calculate(NutritionCalculationRequest request)
     {
@@ -23,11 +23,12 @@ public sealed class NutritionCalculationService(NutritionRuleSet rules, TimeProv
         var explanation = new List<ExplanationItem>();
 
         NutritionCalculationResult Result(SafetyStatus status, NutritionTargetValues? target = null, EnergyEstimates? estimates = null,
-            IReadOnlyList<ValidationError>? errors = null, IReadOnlyList<string>? missing = null) => new()
+            IReadOnlyList<ValidationError>? errors = null, IReadOnlyList<string>? missing = null, MacroCalculationResult? macros = null) => new()
         {
             SafetyStatus = status,
             Target = target,
             Estimates = estimates,
+            Macros = macros,
             CalculationMethod = CalculationMethod,
             CalculationVersion = CalculationVersion,
             RuleSetVersion = rules.Version,
@@ -194,7 +195,9 @@ public sealed class NutritionCalculationService(NutritionRuleSet rules, TimeProv
         explanation.Add(new("range_is_flexibility_not_goal", ("min", min), ("max", max)));
 
         // 10. Macronutrients and fibre.
-        var macros = MacroCalculator.Calculate(dailyCalories, weightKg, heightCm, p.MacroPreference, rules, explanation);
+        // Preferences only choose a starting point inside validated ranges; energy above is preference-independent.
+        var macros = MacroCalculator.Calculate(new MacroInputs(dailyCalories, weightKg, heightCm, ageYears, p.MacroPreference,
+            p.ReferenceWeightKg, p.ExerciseType, p.ExerciseSessionsPerWeek), rules, explanation);
 
         explanation.Add(new("estimates_disclaimer"));
         if (!rules.ClinicallyReviewed)
@@ -212,7 +215,7 @@ public sealed class NutritionCalculationService(NutritionRuleSet rules, TimeProv
             FatGrams = macros.FatGrams,
             FibreGrams = macros.FibreGrams,
         };
-        return Result(SafetyStatus.Approved, targetValues, estimates);
+        return Result(SafetyStatus.Approved, targetValues, estimates, macros: macros);
     }
 
     private List<ValidationError> Validate(NutritionProfile p, DateOnly today)
@@ -239,13 +242,54 @@ public sealed class NutritionCalculationService(NutritionRuleSet rules, TimeProv
 
         if (p.ActivityLevel is { } al && !rules.ActivityFactors.ContainsKey(al))
             errors.Add(new("activityLevel", "no_factor_configured"));
-        if (!rules.MacroDistributions.ContainsKey(p.MacroPreference))
+        if (!rules.MacroDistributions.TryGetValue(p.MacroPreference, out var distribution))
             errors.Add(new("macroPreference", "no_distribution_configured"));
+        else if (!WithinValidatedRanges(distribution))
+            errors.Add(new("macroPreference", "distribution_outside_validated_range")); // unsupported combination
+
+        // Reference weight (optional; when given it must be plausible and, with obesity, not the current weight).
+        if (p.ReferenceWeightKg is { } rw)
+        {
+            if (double.IsNaN(rw) || rw < rules.MinimumWeightKg || rw > rules.MaximumWeightKg)
+            {
+                errors.Add(new("referenceWeight", "out_of_range"));
+            }
+            else if (p.HeightCm is { } rh && rh >= rules.MinimumHeightCm && rh <= rules.MaximumHeightCm)
+            {
+                var refBmi = Bmi(rw, rh);
+                if (refBmi < rules.ReferenceWeightMinimumBmi || refBmi > rules.ReferenceWeightMaximumBmi)
+                    errors.Add(new("referenceWeight", "implausible_for_height"));
+                else if (p.WeightKg is { } cw2 && Bmi(cw2, rh) > rules.ProteinAdjustedWeightBmiThreshold && rw >= cw2)
+                    errors.Add(new("referenceWeight", "must_be_below_current_weight_with_obesity"));
+            }
+        }
+
+        // Exercise (optional). A frequency without a type, or an implausible frequency, is not accepted.
+        if (p.ExerciseSessionsPerWeek is { } sessions)
+        {
+            if (sessions < 0 || sessions > rules.MaximumExerciseSessionsPerWeek)
+                errors.Add(new("exerciseSessionsPerWeek", "out_of_range"));
+            else if (sessions > 0 && p.ExerciseType is null or ExerciseType.None)
+                errors.Add(new("exerciseType", "required_with_exercise_sessions"));
+        }
+
+        if (p.ExerciseType is { } et && !rules.ExerciseProteinIncrementGramsPerKg.ContainsKey(et))
+            errors.Add(new("exerciseType", "no_rule_configured"));
         if (p.PhysiologicalProfile is { } pp && !rules.MinimumDailyCalories.ContainsKey(pp))
             errors.Add(new("physiologicalCalculationProfile", "no_floor_configured"));
 
         return errors;
     }
+
+    /// <summary>A preference's starting point must sit inside the validated protein and fat ranges, and the ranges
+    /// themselves must be coherent. Anything else is an unsupported combination.</summary>
+    private bool WithinValidatedRanges(MacroDistributionRule d) =>
+        rules.ProteinGramsPerKgMinimum > 0 && rules.ProteinGramsPerKgMinimum <= rules.ProteinGramsPerKgMaximum &&
+        rules.ProteinGramsPerKgMaximum <= rules.ProteinGramsPerKgMaximumWithReview &&
+        rules.FatFractionOfEnergyMinimum > 0 && rules.FatFractionOfEnergyMinimum <= rules.FatFractionOfEnergyMaximum &&
+        rules.CarbohydrateReferenceMinimumFraction <= rules.CarbohydrateReferenceMaximumFraction &&
+        d.ProteinGramsPerKg >= rules.ProteinGramsPerKgMinimum && d.ProteinGramsPerKg <= rules.ProteinGramsPerKgMaximum &&
+        d.FatFractionOfEnergy >= rules.FatFractionOfEnergyMinimum && d.FatFractionOfEnergy <= rules.FatFractionOfEnergyMaximum;
 
     public static int AgeOn(DateOnly dateOfBirth, DateOnly on)
     {

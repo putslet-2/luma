@@ -127,6 +127,52 @@ public static partial class ExplanationText
         ["macro_split"] = (
             "Suggested split ({preference}): protein {protein} g ({proteinPerKg} g/kg), fat about {fatPercent}% of energy, carbohydrate {carbohydrate} g including about {fibre} g fibre. You can change the style in settings.",
             "Divisão sugerida ({preference}): proteína {protein} g ({proteinPerKg} g/kg), gordura cerca de {fatPercent}% da energia, carboidratos {carbohydrate} g incluindo cerca de {fibre} g de fibras. Você pode mudar o estilo nas configurações."),
+        // --- Balanced Macro Personalization Engine (calculation 1.1.0) ---------------------
+        ["protein_reference_weight_current"] = (
+            "Protein is based on your current weight ({weight} kg).",
+            "A proteína é calculada com base no seu peso atual ({weight} kg)."),
+        ["protein_reference_weight_adjusted"] = (
+            "Protein is based on an adjusted reference weight for your height ({weight} kg) rather than total body weight.",
+            "A proteína é calculada com um peso de referência ajustado para sua altura ({weight} kg), e não com o peso total."),
+        ["protein_reference_weight_provided"] = (
+            "Protein is based on the reference weight saved in your profile ({weight} kg).",
+            "A proteína é calculada com o peso de referência salvo no seu perfil ({weight} kg)."),
+        ["protein_older_adult"] = (
+            "From age {age}, protein is set a little higher to help protect muscle.",
+            "A partir dos {age} anos, a proteína fica um pouco mais alta para ajudar a proteger os músculos."),
+        ["protein_exercise"] = (
+            "Protein is a little higher because you do {type} exercise about {sessions} times a week.",
+            "A proteína está um pouco mais alta porque você faz exercícios ({type}) cerca de {sessions} vezes por semana."),
+        ["protein_exercise_frequency_missing"] = (
+            "Add how many times a week you exercise if you'd like protein to reflect your training.",
+            "Informe quantas vezes por semana você se exercita se quiser que a proteína considere seu treino."),
+        ["protein_limited_to_validated_maximum"] = (
+            "Protein is kept at {applied} g/kg, the top of the range Luma uses for weight management.",
+            "A proteína fica em {applied} g/kg, o limite da faixa que a Luma usa para controle de peso."),
+        ["protein_review_active_user"] = (
+            "Because you train regularly, up to {suggested} g/kg of protein could suit you. Luma uses {applied} g/kg unless a professional reviews a higher amount with you.",
+            "Como você treina com regularidade, até {suggested} g/kg de proteína pode ser adequado. A Luma usa {applied} g/kg, a menos que um profissional avalie uma quantidade maior com você."),
+        ["carbohydrate_below_reference"] = (
+            "At this calorie level, carbohydrate would be about {percent}% of energy, below the usual reference of {min}–{max}%.",
+            "Neste nível de calorias, os carboidratos ficariam em cerca de {percent}% da energia, abaixo da referência usual de {min}–{max}%."),
+        ["carbohydrate_above_reference"] = (
+            "At this calorie level, carbohydrate would be about {percent}% of energy, above the usual reference of {min}–{max}%.",
+            "Neste nível de calorias, os carboidratos ficariam em cerca de {percent}% da energia, acima da referência usual de {min}–{max}%."),
+        ["macro_alternative_fat"] = (
+            "To stay closer to the reference, fat was changed from about {from}% to {to}% of energy (still within the usual range).",
+            "Para ficar mais perto da referência, a gordura passou de cerca de {from}% para {to}% da energia (ainda dentro da faixa usual)."),
+        ["macro_alternative_protein"] = (
+            "To stay closer to the reference, protein was changed from {from} to {to} g/kg (still within the usual range).",
+            "Para ficar mais perto da referência, a proteína passou de {from} para {to} g/kg (ainda dentro da faixa usual)."),
+        ["macros_non_prescriptive"] = (
+            "These protein, fat and carbohydrate amounts are shown as a reference only, not as targets. A registered dietitian can help set amounts that fit you.",
+            "Estas quantidades de proteína, gordura e carboidratos são apenas uma referência, não metas. Um nutricionista pode ajudar a definir quantidades adequadas para você."),
+        ["fibre_target"] = (
+            "Aim for about {fibre} g of fibre a day from vegetables, fruit, beans and whole grains.",
+            "Procure consumir cerca de {fibre} g de fibras por dia, vindas de verduras, legumes, frutas, feijões e grãos integrais."),
+        ["balanced_macro_split"] = (
+            "Suggested split ({preference}): protein {protein} g ({proteinPerKg} g/kg of {referenceWeight} kg), fat {fat} g (about {fatPercent}% of energy), carbohydrate {carbohydrate} g (about {carbohydratePercent}%). You can change the style in settings.",
+            "Divisão sugerida ({preference}): proteína {protein} g ({proteinPerKg} g/kg de {referenceWeight} kg), gordura {fat} g (cerca de {fatPercent}% da energia), carboidratos {carbohydrate} g (cerca de {carbohydratePercent}%). Você pode mudar o estilo nas configurações."),
         ["estimates_disclaimer"] = (
             "All numbers are estimates from population equations. Your real needs may differ, which is why Luma reviews your trend over several weeks.",
             "Todos os valores são estimativas baseadas em equações populacionais. Suas necessidades reais podem ser diferentes, por isso a Luma revisa sua tendência ao longo de várias semanas."),
@@ -236,9 +282,27 @@ public static partial class ExplanationText
             return item.Code;
         }
 
-        var template = IsPortuguese(language) ? t.Pt : t.En;
-        return Placeholder().Replace(template, m => item.Parameters.TryGetValue(m.Groups[1].Value, out var v) ? v : m.Value);
+        var pt = IsPortuguese(language);
+        var template = pt ? t.Pt : t.En;
+        return Placeholder().Replace(template, m =>
+        {
+            var key = m.Groups[1].Value;
+            if (!item.Parameters.TryGetValue(key, out var v)) return m.Value;
+            return ValueLabels.TryGetValue((key, v), out var label) ? (pt ? label.Pt : label.En) : v;
+        });
     }
+
+    /// <summary>Enum values passed as parameters (stored as their C# names) shown in the reader's language.</summary>
+    private static readonly Dictionary<(string Key, string Value), (string En, string Pt)> ValueLabels = new()
+    {
+        [("preference", nameof(MacroPreference.Balanced))] = ("Balanced", "Equilibrado"),
+        [("preference", nameof(MacroPreference.HigherProtein))] = ("Higher protein", "Mais proteína"),
+        [("preference", nameof(MacroPreference.LowerCarbohydrate))] = ("Lower carbohydrate", "Menos carboidrato"),
+        [("preference", nameof(MacroPreference.HigherCarbohydrate))] = ("Higher carbohydrate", "Mais carboidrato"),
+        [("type", nameof(ExerciseType.Endurance))] = ("endurance", "aeróbico"),
+        [("type", nameof(ExerciseType.Strength))] = ("strength", "musculação"),
+        [("type", nameof(ExerciseType.Mixed))] = ("mixed", "misto"),
+    };
 
     public static IReadOnlyList<string> RenderAll(IEnumerable<ExplanationItem> items, string language) =>
         items.Select(i => Render(i, language)).ToList();

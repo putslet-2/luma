@@ -12,7 +12,7 @@ namespace Luma.Nutrition;
 /// </summary>
 public sealed class NutritionRuleSet
 {
-    public string Version { get; set; } = "2026.11.0-draft";
+    public string Version { get; set; } = "2026.11.1-draft";
     public bool ClinicallyReviewed { get; set; }
     public string? ReviewedBy { get; set; }
     public DateOnly? ReviewedOn { get; set; }
@@ -86,30 +86,80 @@ public sealed class NutritionRuleSet
     /// <summary>For weight loss the upper end of the range never exceeds estimated maintenance.</summary>
     public bool CapRangeAtMaintenanceForWeightLoss { get; set; } = true;
 
-    // --- Macronutrients -----------------------------------------------------------
+    // --- Macronutrients (Balanced Macro Personalization Engine, spec v1.1) ---------------
+    /// <summary>Starting point per preference. Every value must sit inside the validated ranges below;
+    /// a configuration outside them is rejected as an unsupported combination, never calculated.</summary>
     public Dictionary<MacroPreference, MacroDistributionRule> MacroDistributions { get; set; } = new()
     {
         [MacroPreference.Balanced] = new() { ProteinGramsPerKg = 1.2, FatFractionOfEnergy = 0.30 },
         [MacroPreference.HigherProtein] = new() { ProteinGramsPerKg = 1.6, FatFractionOfEnergy = 0.30 },
-        [MacroPreference.LowerCarbohydrate] = new() { ProteinGramsPerKg = 1.4, FatFractionOfEnergy = 0.40, MinimumCarbohydrateGrams = 100 },
-        [MacroPreference.HigherCarbohydrate] = new() { ProteinGramsPerKg = 1.0, FatFractionOfEnergy = 0.25 },
+        [MacroPreference.LowerCarbohydrate] = new() { ProteinGramsPerKg = 1.4, FatFractionOfEnergy = 0.35 },
+        [MacroPreference.HigherCarbohydrate] = new() { ProteinGramsPerKg = 1.2, FatFractionOfEnergy = 0.25 },
     };
 
-    /// <summary>Above this BMI, protein is based on an adjusted reference weight (see assumptions doc).</summary>
+    /// <summary>Validated protein range for adults pursuing weight management (g per kg reference weight).</summary>
+    public double ProteinGramsPerKgMinimum { get; set; } = 1.2;
+    public double ProteinGramsPerKgMaximum { get; set; } = 1.6;
+
+    /// <summary>Above the standard maximum, active users get a review item up to this value; it is never
+    /// applied automatically.</summary>
+    public double ProteinGramsPerKgMaximumWithReview { get; set; } = 2.0;
+
+    /// <summary>Personalisation: added to the preference's g/kg from this age (older adults).</summary>
+    public int OlderAdultAgeYears { get; set; } = 65;
+    public double OlderAdultProteinIncrementGramsPerKg { get; set; } = 0.2;
+
+    /// <summary>Personalisation: added to the preference's g/kg for regular exercise of each type.</summary>
+    public Dictionary<ExerciseType, double> ExerciseProteinIncrementGramsPerKg { get; set; } = new()
+    {
+        [ExerciseType.None] = 0,
+        [ExerciseType.Endurance] = 0.1,
+        [ExerciseType.Mixed] = 0.2,
+        [ExerciseType.Strength] = 0.3,
+    };
+
+    /// <summary>Exercise only personalises protein at this frequency or more.</summary>
+    public int MinimumExerciseSessionsPerWeekForProtein { get; set; } = 2;
+    public int MaximumExerciseSessionsPerWeek { get; set; } = 14;
+
+    /// <summary>Obesity threshold: above this BMI, current weight is never used for protein.</summary>
     public double ProteinAdjustedWeightBmiThreshold { get; set; } = 30;
 
-    public double FibreGramsPer1000Kcal { get; set; } = 14;
+    /// <summary>Adjusted body weight = weight at this BMI + factor x (current - that weight).</summary>
+    public double AdjustedWeightReferenceBmi { get; set; } = 25;
+    public double AdjustedWeightExcessFactor { get; set; } = 0.25;
+
+    /// <summary>A provided reference weight must give a BMI in this range for the user's height.</summary>
+    public double ReferenceWeightMinimumBmi { get; set; } = 18.5;
+    public double ReferenceWeightMaximumBmi { get; set; } = 30;
+
+    /// <summary>Validated fat range (fraction of energy). Default per preference above; Balanced = 30 %.</summary>
+    public double FatFractionOfEnergyMinimum { get; set; } = 0.20;
+    public double FatFractionOfEnergyMaximum { get; set; } = 0.35;
+
+    /// <summary>EFSA reference intake range for carbohydrate (fraction of energy). Used as a reference only.</summary>
+    public double CarbohydrateReferenceMinimumFraction { get; set; } = 0.45;
+    public double CarbohydrateReferenceMaximumFraction { get; set; } = 0.60;
+    public string CarbohydrateReferenceSource { get; set; } = "EFSA Dietary Reference Values (2010), RI 45-60 % energy";
+
+    /// <summary>When true, a carbohydrate share outside the reference may be corrected by moving fat, then protein,
+    /// only within their validated ranges. Every step is explained. When false (or no step fits), the macros are
+    /// shown as non-prescriptive references and professional review is recommended.</summary>
+    public bool AllowValidatedAlternativeDistribution { get; set; } = true;
+
+    /// <summary>Daily fibre target (EFSA adequate intake for adults), independent of energy and macros.</summary>
+    public int FibreGramsPerDay { get; set; } = 25;
 
     public const double KcalPerGramProtein = 4;
-    public const double KcalPerGramCarbohydrate = 4; // includes fibre, US label convention
+    public const double KcalPerGramCarbohydrate = 4; // total carbohydrate incl. fibre, US label convention
     public const double KcalPerGramFat = 9;
 }
 
 public sealed class MacroDistributionRule
 {
+    /// <summary>Starting protein factor (g/kg reference weight); must be within the validated protein range.</summary>
     public double ProteinGramsPerKg { get; set; }
-    public double MaximumProteinFractionOfEnergy { get; set; } = 0.35;
+
+    /// <summary>Starting fat share of energy; must be within the validated fat range.</summary>
     public double FatFractionOfEnergy { get; set; }
-    public double MinimumFatFractionOfEnergy { get; set; } = 0.20;
-    public int MinimumCarbohydrateGrams { get; set; } = 130;
 }

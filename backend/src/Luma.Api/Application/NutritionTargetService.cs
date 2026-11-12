@@ -25,7 +25,8 @@ public sealed record TargetResponse(
     IReadOnlyList<string> Explanation,
     IReadOnlyList<string> ExplanationCodes,
     IReadOnlyList<string> MissingFields,
-    IReadOnlyList<ValidationError> ValidationErrors);
+    IReadOnlyList<ValidationError> ValidationErrors,
+    MacroCalculationResult? Macros = null);
 
 public sealed record CalculationHistoryItem(
     Guid Id, DateTimeOffset CalculatedAt, CalculationTrigger Trigger, SafetyStatus SafetyStatus,
@@ -46,6 +47,9 @@ public sealed class NutritionTargetService(LumaDbContext db, INutritionCalculati
         ActivityLevel = p.ActivityLevel,
         PrimaryGoal = p.PrimaryGoal,
         TargetWeightKg = p.TargetWeightKg,
+        ReferenceWeightKg = p.ReferenceWeightKg,
+        ExerciseType = p.ExerciseType,
+        ExerciseSessionsPerWeek = p.ExerciseSessionsPerWeek,
         MacroPreference = p.MacroPreference,
         DietaryPattern = p.DietaryPattern,
         SafetyQuestionnaireCompleted = p.SafetyQuestionnaireCompleted,
@@ -159,5 +163,5 @@ public sealed class NutritionTargetService(LumaDbContext db, INutritionCalculati
         r.CalculationMethod, r.CalculationVersion, r.RuleSetVersion, r.RuleSetClinicallyReviewed, r.CalculatedAt,
         target?.EffectiveFrom,
         ExplanationText.RenderAll(r.Explanation, language), r.Explanation.Select(e => e.Code).ToList(),
-        r.MissingFields, r.ValidationErrors);
+        r.MissingFields, r.ValidationErrors, r.Macros);
 }

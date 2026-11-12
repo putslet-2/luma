@@ -1,6 +1,10 @@
 # Luma nutrition engine — calculation assumptions
 
-Engine: `Luma.Nutrition` · Calculation version **1.0.0** · Rule set **2026.11.0-draft** · Review version **1.0.0**
+Engine: `Luma.Nutrition` · Calculation version **1.1.0** · Rule set **2026.11.1-draft** · Review version **1.0.0**
+
+Macros follow the *Balanced Macro Personalization Engine* spec v1.1 — full details in
+[`balanced-macro/`](balanced-macro/): [audit](balanced-macro/01-audit.md), [calculation](balanced-macro/02-calculation.md),
+[safety validation report](balanced-macro/03-safety-validation-report.md), [example API responses](balanced-macro/04-example-api-responses.md).
 
 > **Clinical review status: NOT REVIEWED.** Every threshold below is an engineering default taken from
 > widely published guidance. A registered dietitian or clinician must review and approve the rule set
@@ -21,6 +25,8 @@ the exact inputs, and the full result (`health.nutrition_calculation_history`, e
 | Weight / target weight | 30–300 kg, otherwise `InvalidInput`. |
 | Date of birth | Not in the future; age ≤ 120. Age is whole years; a 29 February birthday counts from 1 March in non-leap years (the conservative choice for the minimum-age rule). |
 | Target weight vs goal | Must be below current weight for weight loss, above it for weight gain. |
+| Reference weight (optional) | 30–300 kg, BMI 18.5–30 for the user's height, and below current weight when BMI > 30. Otherwise `InvalidInput` (`referenceWeight`). Imperial `referenceWeightLb` is converted like other weights. |
+| Exercise (optional) | Type `None` / `Endurance` / `Strength` / `Mixed`; 0–14 sessions per week; sessions without a type are rejected. Used only for protein, never for energy. |
 | Safety questionnaire | Must be completed. An empty flag list **without** a completed questionnaire is treated as unknown → `InsufficientData`, never as "no risks". |
 
 **Missing data is never invented.** If date of birth, height, weight, physiological calculation profile,
@@ -69,24 +75,31 @@ Additionally, for the **weight-loss goal only**:
 
 ## 5. Macronutrients and fibre
 
-User-selectable preference (default **Balanced**); no single distribution is assumed for everyone.
+User-selectable style (default **Balanced**). Styles only pick a starting point **inside validated ranges**; they never
+change energy, floors or safety rules. Full rules, formulas and version history: [balanced-macro/02-calculation.md](balanced-macro/02-calculation.md).
 
-| Preference | Protein (g/kg reference weight) | Fat (% energy) | Min carbohydrate |
-|---|---|---|---|
-| Balanced | 1.2 | 30 % | 130 g |
-| Higher protein | 1.6 | 30 % | 130 g |
-| Lower carbohydrate | 1.4 | 40 % | 100 g |
-| Higher carbohydrate | 1.0 | 25 % | 130 g |
+| Style | Protein (g/kg reference weight) | Fat (% energy) |
+|---|---|---|
+| Balanced | 1.2 | 30 % |
+| Higher protein | 1.6 | 30 % |
+| Lower carbohydrate | 1.4 | 35 % |
+| Higher carbohydrate | 1.2 | 25 % |
 
-- Protein reference weight: actual weight, or for BMI > 30 an adjusted weight
-  `w(BMI 25) + 0.25 × (actual − w(BMI 25))`. Protein is capped at 35 % of energy.
-- Fat may be lowered to no less than 20 % of energy to keep carbohydrate at its minimum (130 g reflects the
-  carbohydrate RDA); if the minimum still can't be met, the explanation says so.
-- Carbohydrate is the remaining energy, computed **last** from the rounded protein and fat grams, so
-  `4P + 4C + 9F` is within ±2 kcal of the target (tests allow ±5).
-- **Fibre convention:** fibre is part of total carbohydrate and counted at 4 kcal/g (US label
-  convention). It is not added on top. (EU labelling uses 2 kcal/g for fibre; the difference is ignored.)
-- Fibre target: 14 g per 1000 kcal (US Dietary Reference Intakes).
+- **Protein** = reference weight × factor, factor kept within **1.2–1.6 g/kg**. +0.2 from age 65; +0.1 / +0.2 / +0.3
+  for endurance / mixed / strength exercise at ≥ 2 sessions a week. Above 1.6 g/kg, active users get a
+  `proteinReview` item (up to 2.0 g/kg) that is never applied automatically.
+- **Reference weight**: a validated provided weight, else current weight (BMI ≤ 30), else adjusted body weight
+  `w(BMI 25) + 0.25 × (actual − w(BMI 25))`. Current weight is never used with obesity. The weight, method, factor
+  and rationale are stored with the calculation (`macros.proteinBasis`).
+- **Fat** = kcal × share / 9 (validated 20–35 %).
+- **Carbohydrate** = remaining energy, computed **last** from the rounded protein and fat grams, so
+  `4P + 4C + 9F` is within ±2 kcal of the target. Checked against the EFSA reference of 45–60 % of energy (reference
+  only). Outside it: flagged; fat, then protein, may move **only inside their own ranges** (explained step by step);
+  if that still doesn't fit, the macros are marked non-prescriptive and professional review is recommended. Values
+  are never silently forced.
+- **Fibre**: 25 g/day, separate from the three macros. Carbohydrate grams are total carbohydrate (incl. fibre, US
+  label convention, 4 kcal/g); fibre is not added on top.
+- Grams round half away from zero.
 
 ## 6. Weekly progress review
 
@@ -95,7 +108,8 @@ User-selectable preference (default **Balanced**); no single distribution is ass
   unreliable and reported.
 - A week is *consistent* with ≥ 2 weigh-ins and ≥ 4 logged diary days (a day counts if ≥ 2 meals are logged
   or the user marked it complete).
-- Trend = least-squares slope of daily weights × 7 (kg/week). Single weigh-ins never drive a change.
+- Trend = least-squares slope of daily weights × 7 (kg/week), only with ≥ 4 distinct weigh-in days
+  (`MinimumWeighInDaysForTrend`). Single weigh-ins never drive a change.
 - No change is considered until **3 consecutive consistent weeks** (configurable, spec range 2–4).
 - Rules (step 100 kcal per review):
   - Weight loss: losing > 1 % of body weight per week → +100 kcal. Losing < 25 % of the expected rate
@@ -163,8 +177,11 @@ RDC 429/2020 labelling rules).
 ## 8. AI Coach
 
 - Receives only backend-validated context: goal, dietary pattern, preferences, allergies, safety
-  *status* (not the flags), official targets (or none), today's totals/remaining, and rendered explanations.
-  No date of birth, weight history or safety flags are sent.
+  *status* (not the flags), official targets (or none), the validated macro result as `officialMacros`
+  (grams, shares, g/kg, reference-weight method, prescriptive flag — not the reference weight itself),
+  today's totals/remaining, and rendered explanations. No date of birth, weight history or safety flags are sent.
+- Non-prescriptive macros must be described as references only; a protein review item may only be mentioned as
+  something a professional can review.
 - Instructed never to calculate or change targets, diagnose, discuss medication, encourage restriction,
   or use guilt-inducing language. Requires separate `AiCoach` consent. Runs server-side only.
 

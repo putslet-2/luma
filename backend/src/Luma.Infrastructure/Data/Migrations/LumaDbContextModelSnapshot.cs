@@ -1108,6 +1108,13 @@ namespace Luma.Infrastructure.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<int?>("ExerciseSessionsPerWeek")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ExerciseType")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<double?>("HeightCm")
                         .HasColumnType("double precision");
 
@@ -1120,6 +1127,9 @@ namespace Luma.Infrastructure.Data.Migrations
 
                     b.Property<string>("PrimaryGoal")
                         .HasColumnType("text");
+
+                    b.Property<double?>("ReferenceWeightKg")
+                        .HasColumnType("double precision");
 
                     b.Property<string>("SafetyFlags")
                         .IsRequired()

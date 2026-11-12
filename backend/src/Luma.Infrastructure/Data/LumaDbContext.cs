@@ -100,6 +100,7 @@ public sealed class LumaDbContext(DbContextOptions<LumaDbContext> options, IData
             e.Property(x => x.PrimaryGoal).HasConversion<string>();
             e.Property(x => x.MacroPreference).HasConversion<string>();
             e.Property(x => x.DietaryPattern).HasConversion<string>();
+            e.Property(x => x.ExerciseType).HasConversion<string>().HasMaxLength(32);
             e.Property(x => x.SafetyFlags).HasConversion(encryptedFlags, flagsComparer).HasColumnName("safety_flags_encrypted");
             e.HasMany(x => x.DietaryPreferences).WithOne().HasForeignKey(x => x.UserProfileId).OnDelete(DeleteBehavior.Cascade);
             e.HasMany(x => x.Allergies).WithOne().HasForeignKey(x => x.UserProfileId).OnDelete(DeleteBehavior.Cascade);

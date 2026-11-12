@@ -27,8 +27,9 @@ public class TargetAndSafetyTests(LumaApiFactory api)
         Assert.Equal(2230, t.GetProperty("minimumCaloriesInRange").GetInt32());
         Assert.Equal(2470, t.GetProperty("maximumCaloriesInRange").GetInt32());
         var energy = 4 * t.GetProperty("proteinGrams").GetInt32() + 4 * t.GetProperty("carbohydrateGrams").GetInt32() + 9 * t.GetProperty("fatGrams").GetInt32();
-        Assert.InRange(energy, 2345, 2355);
-        Assert.Equal("1.0.0", t.GetProperty("calculationVersion").GetString());
+        Assert.InRange(energy, 2348, 2352);
+        Assert.Equal("1.1.0", t.GetProperty("calculationVersion").GetString());
+        Assert.Equal("2026.11.1-draft", t.GetProperty("ruleSetVersion").GetString());
         Assert.False(t.GetProperty("ruleSetClinicallyReviewed").GetBoolean());
 
         var current = await c.GetFromJsonAsync<JsonElement>("/api/nutrition/targets/current", Json);
