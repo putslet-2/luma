@@ -133,8 +133,10 @@ class Dashboard {
       withinRange = j['withinFlexibleRange'] as bool? ?? false,
       meals = [for (final m in j['meals']['meals'] as List) Meal.fromJson(m as Map<String, dynamic>)],
       markedComplete = j['meals']['markedComplete'] as bool? ?? false,
-      weeklyExplanation = _strings(j['weeklyProgress']?['explanation']);
+      weeklyExplanation = _strings(j['weeklyProgress']?['explanation']),
+      home = j['home'] == null ? null : HomeContext.fromJson(j['home'] as Map<String, dynamic>);
   final Target? target;
+  final HomeContext? home;
   final Totals consumed;
   final bool withinRange, markedComplete;
   final List<Meal> meals;
@@ -228,4 +230,82 @@ class MealDraft {
   final String? photoId, mealType;
   final List<DraftEntry> items;
   final List<String> unrecognised, notices;
+}
+
+/// How much detail the app shows. Presentation only: it never changes a calculation.
+enum ExperienceLevel {
+  beginner('Beginner'),
+  intermediate('Intermediate'),
+  advanced('Advanced');
+
+  const ExperienceLevel(this.api);
+  final String api;
+  static ExperienceLevel parse(Object? v) => values.where((e) => e.api == v).firstOrNull ?? intermediate;
+}
+
+/// Start, latest and target weight in kg, from recorded weigh-ins (never invented: `latestKg` is null until one exists).
+class WeightOverview {
+  const WeightOverview({this.startKg, this.startDate, this.latestKg, this.latestDate, this.targetKg, this.trendKgPerWeek, this.weighedToday = false});
+  WeightOverview.fromJson(Map<String, dynamic> j)
+    : startKg = _d(j['startKg']),
+      startDate = j['startDate'] as String?,
+      latestKg = _d(j['latestKg']),
+      latestDate = j['latestDate'] as String?,
+      targetKg = _d(j['targetKg']),
+      trendKgPerWeek = _d(j['trendKgPerWeek']),
+      weighedToday = j['weighedToday'] as bool? ?? false;
+  final double? startKg, latestKg, targetKg, trendKgPerWeek;
+  final String? startDate, latestDate;
+  final bool weighedToday;
+}
+
+/// The extra data the Home screen needs, from `GET /api/dashboard`.
+class HomeContext {
+  const HomeContext({
+    this.firstName,
+    this.level = ExperienceLevel.intermediate,
+    this.measurementSystem = 'Metric',
+    this.goal,
+    this.weight = const WeightOverview(),
+    this.mealsLoggedToday = 0,
+    this.activityMinutesToday = 0,
+    this.activityLoggedToday = false,
+    this.waterMlToday,
+    this.sleepMinutesToday,
+    this.stepsToday,
+  });
+  HomeContext.fromJson(Map<String, dynamic> j)
+    : firstName = j['firstName'] as String?,
+      level = ExperienceLevel.parse(j['experienceLevel']),
+      measurementSystem = j['measurementSystem'] as String? ?? 'Metric',
+      goal = j['goal'] as String?,
+      weight = WeightOverview.fromJson(j['weight'] as Map<String, dynamic>? ?? const {}),
+      mealsLoggedToday = _i(j['mealsLoggedToday']) ?? 0,
+      activityMinutesToday = _i(j['activityMinutesToday']) ?? 0,
+      activityLoggedToday = j['activityLoggedToday'] as bool? ?? false,
+      waterMlToday = _i(j['habitsToday']?['waterMl']),
+      sleepMinutesToday = _i(j['habitsToday']?['sleepMinutes']),
+      stepsToday = _i(j['habitsToday']?['steps']);
+  final String? firstName, goal;
+  final int? waterMlToday, sleepMinutesToday, stepsToday;
+  final ExperienceLevel level;
+  final String measurementSystem;
+  final WeightOverview weight;
+  final int mealsLoggedToday, activityMinutesToday;
+  final bool activityLoggedToday;
+}
+
+/// An Academy lesson the coach suggested (the server only lets real lesson ids through).
+class CoachLesson {
+  CoachLesson.fromJson(Map<String, dynamic> j) : id = j['id'] as String, title = j['title'] as String, minutes = j['minutes'] as int? ?? 3;
+  final String id, title;
+  final int minutes;
+}
+
+class CoachReply {
+  CoachReply.fromJson(Map<String, dynamic> j)
+    : text = j['reply'] as String,
+      lessons = [for (final l in j['lessons'] as List? ?? const []) CoachLesson.fromJson(l as Map<String, dynamic>)];
+  final String text;
+  final List<CoachLesson> lessons;
 }

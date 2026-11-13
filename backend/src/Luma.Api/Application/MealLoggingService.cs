@@ -4,6 +4,7 @@ using Luma.Infrastructure.Data;
 using Luma.Infrastructure.Photos;
 using Luma.Nutrition;
 using Luma.Nutrition.FoodLogging;
+using Luma.Nutrition.Membership;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -63,24 +64,26 @@ public sealed class MealLoggingService(
     IPhotoStore photos,
     IOptions<PhotoOptions> photoOptions,
     FoodLoggingRules rules,
-    MembershipService membership,
+    AiUsageService usage,
     IAuditLog audit,
     TimeProvider clock)
 {
     public async Task<MealDraftResponse> ParseTextAsync(Guid userId, ParseMealTextRequest request, string language, CancellationToken ct)
     {
         await RequireAiConsentAsync(userId);
-        var result = await ai.ParseTextAsync(request.Text.Trim(), language, ct);
-        var meal = Unwrap(result);
-        audit.Record(userId, "meal.parsed_text");
-        await db.SaveChangesAsync(ct);
-        return await BuildDraftAsync(userId, meal, EntryMethod.Text, null, language, ct);
+        var text = request.Text.Trim();
+        return await usage.RunAsync(userId, AiFeature.MealTextParsing, $"{language}\n{text}", async ct =>
+        {
+            var meal = Unwrap(await ai.ParseTextAsync(text, language, ct));
+            audit.Record(userId, "meal.parsed_text");
+            await db.SaveChangesAsync(ct);
+            return new AiRun<MealDraftResponse>(await BuildDraftAsync(userId, meal, EntryMethod.Text, null, language, ct), Consumes: true);
+        }, ct);
     }
 
     public async Task<MealDraftResponse> AnalyzePhotoAsync(Guid userId, IFormFile file, string language, CancellationToken ct)
     {
         await RequireAiConsentAsync(userId);
-        await membership.EnsureAllowedAsync(userId, Luma.Nutrition.Membership.MeteredFeature.PhotoAnalysis, ct);
         var o = photoOptions.Value;
         if (file.Length == 0) throw new ApiException(400, "empty_file");
         if (file.Length > o.MaximumBytes) throw new ApiException(413, "photo_too_large");
@@ -106,24 +109,26 @@ public sealed class MealLoggingService(
             throw new ApiException(415, "unreadable_image");
         }
 
-        var photo = new MealPhoto
+        // Invalid uploads are rejected above, before any quota is reserved.
+        return await usage.RunAsync(userId, AiFeature.MealPhotoRecognition, $"{language}\n{AiUsageService.Hash(bytes)}", async ct =>
         {
-            UserId = userId,
-            ContentType = mediaType,
-            SizeBytes = bytes.Length,
-            StorageKey = await photos.SaveAsync(bytes, ct),
-            ExpiresAt = clock.GetUtcNow().AddHours(o.RetentionHours),
-        };
-        db.MealPhotos.Add(photo);
-        audit.Record(userId, "meal.photo_uploaded", nameof(MealPhoto), photo.Id);
-        await db.SaveChangesAsync(ct);
+            var photo = new MealPhoto
+            {
+                UserId = userId,
+                ContentType = mediaType,
+                SizeBytes = bytes.Length,
+                StorageKey = await photos.SaveAsync(bytes, ct),
+                ExpiresAt = clock.GetUtcNow().AddHours(o.RetentionHours),
+            };
+            db.MealPhotos.Add(photo);
+            audit.Record(userId, "meal.photo_uploaded", nameof(MealPhoto), photo.Id);
+            await db.SaveChangesAsync(ct);
 
-        var result = await ai.AnalyzePhotoAsync(bytes, mediaType, language, ct);
-        var meal = Unwrap(result);
-        await membership.RecordUseAsync(userId, Luma.Nutrition.Membership.MeteredFeature.PhotoAnalysis, ct); // only successful analyses count
-        photo.AnalysisJson = Json.Serialize(meal);
-        await db.SaveChangesAsync(ct);
-        return await BuildDraftAsync(userId, meal, EntryMethod.Photo, photo.Id, language, ct);
+            var meal = Unwrap(await ai.AnalyzePhotoAsync(bytes, mediaType, language, ct));
+            photo.AnalysisJson = Json.Serialize(meal);
+            await db.SaveChangesAsync(ct);
+            return new AiRun<MealDraftResponse>(await BuildDraftAsync(userId, meal, EntryMethod.Photo, photo.Id, language, ct), Consumes: true);
+        }, ct);
     }
 
     private static ParsedMeal Unwrap(AiResult<ParsedMeal> result) => result.Outcome switch
@@ -260,7 +265,7 @@ public sealed class MealLoggingService(
     }
 }
 
-/// <summary>Deletes meal photo images that were never confirmed, once they expire.</summary>
+/// <summary>Deletes meal photo images that were never confirmed, once they expire. The worker also clears expired AI replay results.</summary>
 public sealed class PhotoRetention(LumaDbContext db, IPhotoStore photos, TimeProvider clock, ILogger<PhotoRetention> log)
 {
     public async Task<int> PurgeExpiredAsync(CancellationToken ct)
@@ -292,6 +297,7 @@ public sealed class PhotoRetentionWorker(IServiceScopeFactory scopes, ILogger<Ph
             {
                 using var scope = scopes.CreateScope();
                 await scope.ServiceProvider.GetRequiredService<PhotoRetention>().PurgeExpiredAsync(stoppingToken);
+                await scope.ServiceProvider.GetRequiredService<AiUsageService>().PurgeReplaysAsync(stoppingToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

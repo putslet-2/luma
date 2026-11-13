@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../api/api.dart';
 import '../api/models.dart';
 import '../state/session.dart';
 import '../ui/widgets.dart';
+import 'paywall.dart';
 
 const safetyFlags = [
   'Pregnant',
@@ -16,6 +18,9 @@ const safetyFlags = [
 const activityLevels = ['Sedentary', 'LightlyActive', 'ModeratelyActive', 'VeryActive', 'ExtraActive'];
 const goals = ['LoseWeight', 'MaintainWeight', 'GainWeight', 'ImproveEatingHabits'];
 const macroPreferences = ['Balanced', 'HigherProtein', 'LowerCarbohydrate', 'HigherCarbohydrate'];
+
+/// Balanced is free; the other macro styles are Premium (the server checks this too).
+bool isPremiumMacro(String m) => m != 'Balanced';
 const dietaryPatterns = ['Omnivore', 'Pescatarian', 'Vegetarian', 'Vegan'];
 const exerciseTypes = ['None', 'Endurance', 'Strength', 'Mixed'];
 
@@ -85,10 +90,12 @@ class ProfileForm extends StatefulWidget {
 
 class _ProfileFormState extends State<ProfileForm> {
   late String _system;
-  late final TextEditingController _dob, _heightCm, _feet, _inches, _weight, _targetWeight, _referenceWeight, _sessions, _allergies, _prefs;
+  late final TextEditingController _firstName, _dob, _heightCm, _feet, _inches, _weight, _targetWeight, _referenceWeight, _sessions, _allergies, _prefs;
   String _calcProfile = 'None';
   String? _activity, _goal;
   String _macro = 'Balanced', _diet = 'Omnivore', _exercise = 'None';
+  String _savedMacro = 'Balanced';
+  ExperienceLevel _level = ExperienceLevel.intermediate;
   final Set<String> _flags = {};
   bool _noneApply = false, _saving = false;
   String? _error;
@@ -101,6 +108,8 @@ class _ProfileFormState extends State<ProfileForm> {
     final p = widget.initial ?? const {};
     _system = p['measurementSystem'] as String? ?? 'Metric';
     final metric = _system == 'Metric';
+    _firstName = TextEditingController(text: _s(p['firstName']));
+    _level = widget.initial == null ? ExperienceLevel.beginner : ExperienceLevel.parse(p['experienceLevel']);
     _dob = TextEditingController(text: _s(p['dateOfBirth']));
     _heightCm = TextEditingController(text: _s(p['heightCm']));
     _feet = TextEditingController(text: _s(p['heightFeet']));
@@ -116,6 +125,7 @@ class _ProfileFormState extends State<ProfileForm> {
     _activity = p['activityLevel'] as String?;
     _goal = p['primaryGoal'] as String?;
     _macro = p['macroPreference'] as String? ?? 'Balanced';
+    _savedMacro = _macro;
     _diet = p['dietaryPattern'] as String? ?? 'Omnivore';
     _flags.addAll([for (final f in (p['safetyFlags'] as List? ?? const [])) f as String]);
     _noneApply = p['safetyQuestionnaireCompleted'] == true && _flags.isEmpty;
@@ -152,6 +162,8 @@ class _ProfileFormState extends State<ProfileForm> {
     final exercising = _exercise != 'None';
     try {
       final target = await context.api.saveProfile({
+        'firstName': _firstName.text.trim(), // empty removes it
+        'experienceLevel': _level.api,
         'dateOfBirth': RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(_dob.text.trim()) ? _dob.text.trim() : null,
         'measurements': measurements..removeWhere((_, v) => v == null),
         'physiologicalCalculationProfile': _calcProfile == 'None' ? null : _calcProfile,
@@ -167,6 +179,8 @@ class _ProfileFormState extends State<ProfileForm> {
         'safetyFlags': _noneApply ? <String>[] : _flags.toList(),
       });
       widget.onSaved(target);
+    } on ApiException catch (e) {
+      setState(() => _error = t(e.code == 'premium_required' ? 'macroPremiumOnly' : e.code == Api.networkError ? 'networkError' : 'genericError'));
     } catch (_) {
       setState(() => _error = t('genericError'));
     } finally {
@@ -177,11 +191,24 @@ class _ProfileFormState extends State<ProfileForm> {
   @override
   Widget build(BuildContext context) {
     final metric = _system == 'Metric';
+    final premium = context.session.isPremium; // display only; the server decides
     InputDecoration dec(String label) => InputDecoration(labelText: label);
     const numKeyboard = TextInputType.numberWithOptions(decimal: true);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: gap([
+        Section(
+          children: [
+            TextField(
+              controller: _firstName,
+              maxLength: 50,
+              textCapitalization: TextCapitalization.words,
+              autofillHints: const [AutofillHints.givenName],
+              decoration: dec(context.t('firstName')).copyWith(helperText: context.t('firstNameHelp'), counterText: ''),
+            ),
+            ExperienceChoice(value: _level, onChanged: (v) => setState(() => _level = v)),
+          ],
+        ),
         Section(
           children: [
             Choice<String>(
@@ -259,10 +286,22 @@ class _ProfileFormState extends State<ProfileForm> {
             ),
             Choice<String>(
               label: context.t('macroStyle'),
-              options: {for (final m in macroPreferences) m: context.t('Macro_$m')},
+              options: {
+                for (final m in macroPreferences)
+                  m: isPremiumMacro(m) && !premium ? '${context.t('Macro_$m')} · ${context.t('premium')}' : context.t('Macro_$m'),
+              },
               value: _macro,
-              onChanged: (v) => setState(() => _macro = v),
+              onChanged: (v) async {
+                // A style chosen earlier stays selectable; a new Premium style opens the upgrade screen.
+                if (isPremiumMacro(v) && !premium && v != _savedMacro) {
+                  await openPaywall(context);
+                  return;
+                }
+                setState(() => _macro = v);
+              },
             ),
+            if (isPremiumMacro(_macro) && !premium)
+              Text(context.t('macroPremiumFallback'), style: Theme.of(context).textTheme.bodySmall),
             TextField(
               controller: _allergies,
               decoration: dec(context.t('allergies')).copyWith(hintText: 'peanut, gluten'),
@@ -376,4 +415,20 @@ class _TargetSummaryState extends State<TargetSummary> {
       ],
     );
   }
+}
+
+/// "How much do you know about nutrition?" Changes only how much the app explains, never the numbers.
+class ExperienceChoice extends StatelessWidget {
+  const ExperienceChoice({super.key, required this.value, required this.onChanged});
+  final ExperienceLevel value;
+  final ValueChanged<ExperienceLevel> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Choice<ExperienceLevel>(
+    label: context.t('experienceTitle'),
+    help: context.t('experienceHelp'),
+    options: {for (final l in ExperienceLevel.values) l: context.t('Level_${l.api}')},
+    value: value,
+    onChanged: onChanged,
+  );
 }

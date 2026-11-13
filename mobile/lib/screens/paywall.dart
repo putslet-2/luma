@@ -3,10 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 
-import '../api/api.dart' show apiUrl;
 import '../services/billing.dart';
 import '../state/session.dart';
 import '../ui/widgets.dart';
+import 'ai_usage.dart';
 
 /// Shows Premium benefits and the store's real prices. Premium becomes active when Luma's server receives
 /// RevenueCat's webhook, so after a purchase the screen waits briefly for the server to confirm.
@@ -70,7 +70,8 @@ class _PaywallScreenState extends State<PaywallScreen> {
     );
 
     return Scaffold(
-      appBar: AppBar(title: Text(context.t('premium'))),
+      // Explicit, so there is always a way out (the paywall can open from dialogs and locked cards).
+      appBar: AppBar(leading: const BackButton(), title: Text(context.t('premium'))),
       body: AppPage(
         children: [
           if (session.isPremium)
@@ -83,7 +84,16 @@ class _PaywallScreenState extends State<PaywallScreen> {
                 Muted(context.t('manageSubscription')),
               ],
             ),
-          Section(children: [benefit('premiumBenefitPhotos'), benefit('premiumBenefitCoach'), benefit('premiumBenefitNoAds')]),
+          Section(
+            children: [
+              benefit('premiumBenefitAi'),
+              benefit('premiumBenefitMacros'),
+              benefit('premiumBenefitReports'),
+              benefit('premiumBenefitNoAds'),
+              if (session.aiUsage?['fairUseLimit'] case final int n) Muted(context.t('premiumFairUse', {'n': n})),
+            ],
+          ),
+          if (!session.isPremium) const AiUsageIndicator(),
           Muted(context.t('premiumFree')),
           if (!session.isPremium) ...[
             if (!Billing.available)
@@ -107,8 +117,8 @@ class _PaywallScreenState extends State<PaywallScreen> {
               ),
           ],
           if (_message != null) Text(_message!, style: TextStyle(color: theme.colorScheme.primary)),
-          // Development helper: only works when the server allows test activation (never in production).
-          if (kDebugMode || Uri.parse(apiUrl).host == 'localhost')
+          // Development helper, shown only when the server says test activation is allowed (never in production).
+          if (session.membership?['testActivationAvailable'] == true)
             TextButton(
               onPressed: () async {
                 try {

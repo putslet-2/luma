@@ -2,23 +2,39 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:luma/api/api.dart';
 import 'package:luma/api/models.dart';
 import 'package:luma/screens/auth.dart';
 import 'package:luma/screens/fasting.dart';
+import 'package:luma/screens/home_dashboard.dart';
+import 'package:luma/screens/learn.dart';
 import 'package:luma/screens/log_meal.dart';
 import 'package:luma/screens/onboarding.dart';
 import 'package:luma/screens/password_reset.dart';
+import 'package:luma/screens/progress.dart';
+import 'package:luma/screens/report_screens.dart';
 import 'package:luma/screens/paywall.dart';
 import 'package:luma/screens/tabs.dart';
+import 'package:luma/screens/tools.dart';
 import 'package:luma/state/session.dart';
 import 'package:luma/ui/widgets.dart';
 import 'package:provider/provider.dart';
 
+import 'academy_fixture.dart';
+import 'reports_fixture.dart';
+import 'tools_fixture.dart';
+
 /// Answers the few API calls these screens make on load.
+final _academy = FakeAcademy();
+final _reports = FakeReports()..premium = true;
+final _tools = FakeTools();
 final _client = MockClient((req) async {
+  if (_academy.handle(req) case final r?) return r;
+  if (_reports.handle(req) case final r?) return r;
+  if (req.url.path.startsWith('/api/learn/portion-guide') || req.url.path.startsWith('/api/foods/compare')) return _tools.handle(req)!;
   final body = switch (req.url.path) {
     '/api/consents' => [
       {'type': 'HealthDataProcessing', 'granted': true},
@@ -58,6 +74,41 @@ final _client = MockClient((req) async {
         'totals': {'calories': 412},
       },
     ],
+    '/api/dashboard' => {
+      'target': {
+        'safetyStatus': 'Approved',
+        'dailyCalories': 1990,
+        'minimumCaloriesInRange': 1890,
+        'maximumCaloriesInRange': 2090,
+        'proteinGrams': 94,
+        'carbohydrateGrams': 255,
+        'fatGrams': 66,
+        'fibreGrams': 28,
+      },
+      'consumed': {'calories': 2210, 'proteinGrams': 41, 'carbohydrateGrams': 260, 'fatGrams': 80, 'fibreGrams': 12},
+      'meals': {
+        'meals': [
+          {
+            'mealType': 'Breakfast',
+            'items': [
+              {'id': 'y1', 'foodName': 'Granola', 'calories': 210, 'grams': 45},
+            ],
+            'totals': {'calories': 210, 'proteinGrams': 5, 'carbohydrateGrams': 30, 'fatGrams': 8, 'fibreGrams': 3},
+          },
+        ],
+        'markedComplete': false,
+      },
+      'weeklyProgress': {'explanation': ['Your average this week is 0.3 kg below last week.']},
+      'home': {
+        'firstName': 'Maria Aparecida',
+        'experienceLevel': req.url.queryParameters['level'] ?? 'Beginner',
+        'measurementSystem': 'Metric',
+        'weight': {'startKg': 92.4, 'startDate': '2026-09-01', 'latestKg': 88.1, 'latestDate': '2026-11-10', 'targetKg': 78.0, 'trendKgPerWeek': -0.35, 'weighedToday': false},
+        'mealsLoggedToday': 1,
+        'activityMinutesToday': 45,
+        'activityLoggedToday': true,
+      },
+    },
     '/api/meals/daily' => {
       'meals': [
         {
@@ -125,9 +176,8 @@ Future<void> pumpAt(WidgetTester tester, Widget child, {required double scale, b
     ..membership = {
       'plan': 'Free',
       'showAds': false,
-      'allowances': [
-        {'feature': 'PhotoAnalysis', 'used': 1, 'limit': 3, 'remaining': 2, 'resetsOn': '2026-11-16'},
-      ],
+      'aiUsage': {'plan': 'Free', 'freeLimit': 2, 'usedInteractions': 1, 'remainingInteractions': 1, 'aiAvailable': true, 'upgradeAvailable': true, 'fairUseLimit': 100},
+      'entitlements': {'ai': true, 'customMacroDistribution': false, 'advancedReports': false},
     };
   await tester.pumpWidget(
     ChangeNotifierProvider.value(
@@ -146,6 +196,7 @@ Future<void> pumpAt(WidgetTester tester, Widget child, {required double scale, b
 }
 
 void main() {
+  setUpAll(() => initializeDateFormatting());
   final screens = <String, Widget Function()>{
     'sign-in': () => const SignInScreen(),
     'log meal (recent foods, favourites, yesterday)': () => const LogMealScreen(mealType: 'Breakfast', date: '2026-11-11'),
@@ -210,6 +261,20 @@ void main() {
     ),
     'paywall': () => const PaywallScreen(),
     'settings': () => const SettingsScreen(),
+    'home (beginner, above target, long name)': () => Scaffold(body: HomeScreen(active: true, onOpenFood: () {}, now: () => DateTime(2026, 11, 13, 16))),
+    'learn': () => const Scaffold(body: LearnScreen()),
+    'academy module': () => const ModuleScreen(moduleId: 'basics'),
+    'academy lesson with quiz': () => const LessonScreen(lessonId: 'basics-calories'),
+    'progress': () => const Scaffold(body: ProgressScreen(active: true)),
+    'weekly report': () => const WeeklyReportScreen(),
+    'monthly report': () => MonthlyReportScreen(month: DateTime(2026, 11)),
+    'compare months': () => const CompareMonthsScreen(),
+    'portion guide': () => const PortionGuideScreen(),
+    'compare foods': () => const CompareFoodsScreen(),
+    'record habits': () => const Scaffold(body: HabitsDialog()),
+    'record measurements': () => const Scaffold(body: MeasurementsDialog(measurementSystem: 'Imperial')),
+    'record weight': () => const Scaffold(body: RecordWeightDialog(measurementSystem: 'Metric')),
+    'record activity': () => const Scaffold(body: RecordActivityDialog()),
     'profile form': () => Scaffold(
       body: AppPage(children: [ProfileForm(onSaved: (_) {})]),
     ),

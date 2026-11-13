@@ -36,7 +36,7 @@ public sealed class LumaDbContext(DbContextOptions<LumaDbContext> options, IData
     public DbSet<FastingSession> FastingSessions => Set<FastingSession>();
     public DbSet<Membership> Memberships => Set<Membership>();
     public DbSet<MembershipEvent> MembershipEvents => Set<MembershipEvent>();
-    public DbSet<AiUsage> AiUsage => Set<AiUsage>();
+    public DbSet<AiInteraction> AiInteractions => Set<AiInteraction>();
     public DbSet<FoodNutrient> FoodNutrients => Set<FoodNutrient>();
     public DbSet<Meal> Meals => Set<Meal>();
     public DbSet<MealItem> MealItems => Set<MealItem>();
@@ -46,6 +46,9 @@ public sealed class LumaDbContext(DbContextOptions<LumaDbContext> options, IData
     public DbSet<WellbeingEntry> WellbeingEntries => Set<WellbeingEntry>();
     public DbSet<WeeklyProgressReview> WeeklyReviews => Set<WeeklyProgressReview>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+    public DbSet<LessonProgress> LessonProgress => Set<LessonProgress>();
+    public DbSet<BodyMeasurement> BodyMeasurements => Set<BodyMeasurement>();
+    public DbSet<HabitEntry> HabitEntries => Set<HabitEntry>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -100,6 +103,8 @@ public sealed class LumaDbContext(DbContextOptions<LumaDbContext> options, IData
             e.Property(x => x.PrimaryGoal).HasConversion<string>();
             e.Property(x => x.MacroPreference).HasConversion<string>();
             e.Property(x => x.DietaryPattern).HasConversion<string>();
+            e.Property(x => x.ExperienceLevel).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.FirstName).HasMaxLength(50);
             e.Property(x => x.ExerciseType).HasConversion<string>().HasMaxLength(32);
             e.Property(x => x.SafetyFlags).HasConversion(encryptedFlags, flagsComparer).HasColumnName("safety_flags_encrypted");
             e.HasMany(x => x.DietaryPreferences).WithOne().HasForeignKey(x => x.UserProfileId).OnDelete(DeleteBehavior.Cascade);
@@ -291,11 +296,20 @@ public sealed class LumaDbContext(DbContextOptions<LumaDbContext> options, IData
             e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
-        b.Entity<AiUsage>(e =>
+        b.Entity<AiInteraction>(e =>
         {
-            e.ToTable("ai_usage", "account");
-            e.HasKey(x => new { x.UserId, x.Feature, x.WeekStart });
+            e.ToTable("ai_interactions", "account");
+            e.HasIndex(x => new { x.UserId, x.RequestId }).IsUnique();
+            e.HasIndex(x => new { x.UserId, x.Status, x.Plan });
+            e.HasIndex(x => new { x.NetworkHash, x.CreatedAt });
             e.Property(x => x.Feature).HasConversion<string>().HasMaxLength(30);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Plan).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.RequestId).HasMaxLength(64);
+            e.Property(x => x.Fingerprint).HasMaxLength(64);
+            e.Property(x => x.NetworkHash).HasMaxLength(64);
+            e.Property(x => x.FailureCode).HasMaxLength(60);
+            e.Property(x => x.ResponseJson).HasConversion(encryptedNullable);
             e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
@@ -303,6 +317,14 @@ public sealed class LumaDbContext(DbContextOptions<LumaDbContext> options, IData
         {
             e.ToTable("diary_days", "health");
             e.HasIndex(x => new { x.UserId, x.Date }).IsUnique();
+            e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<LessonProgress>(e =>
+        {
+            e.ToTable("lesson_progress", "learning");
+            e.HasIndex(x => new { x.UserId, x.LessonId }).IsUnique();
+            e.Property(x => x.LessonId).HasMaxLength(64);
             e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
@@ -325,6 +347,20 @@ public sealed class LumaDbContext(DbContextOptions<LumaDbContext> options, IData
         {
             e.ToTable("wellbeing_entries", "health");
             e.HasIndex(x => new { x.UserId, x.Date });
+            e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<BodyMeasurement>(e =>
+        {
+            e.ToTable("body_measurements", "health");
+            e.HasIndex(x => new { x.UserId, x.Date }).IsUnique();
+            e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<HabitEntry>(e =>
+        {
+            e.ToTable("habit_entries", "health");
+            e.HasIndex(x => new { x.UserId, x.Date }).IsUnique();
             e.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 

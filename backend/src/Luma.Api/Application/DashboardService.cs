@@ -1,4 +1,6 @@
+using Luma.Infrastructure.Data;
 using Luma.Nutrition;
+using Microsoft.EntityFrameworkCore;
 
 namespace Luma.Api.Application;
 
@@ -7,6 +9,17 @@ public sealed record NutrientProgress(string Nutrient, double Consumed, int? Tar
 public sealed record WeeklyProgressResponse(
     IReadOnlyList<WeekSummary> Weeks, double? TrendKgPerWeek, int ConsistentWeeks, double DiaryCompleteness,
     WeeklyReviewStatus Status, IReadOnlyList<string> Explanation);
+
+/// <summary>Weight at a glance, from the person's own entries. Null fields mean "not recorded".</summary>
+/// <param name="StartKg">First recorded weight (weight entries, else the weight given in the profile).</param>
+/// <param name="TrendKgPerWeek">From weekly averages over several weeks; null until there is enough data (never one weigh-in).</param>
+public sealed record WeightOverview(
+    double? StartKg, DateOnly? StartDate, double? LatestKg, DateOnly? LatestDate, double? TargetKg, double? TrendKgPerWeek, bool WeighedToday);
+
+/// <summary>What the Home screen needs about the person and today's habits.</summary>
+public sealed record HomeContext(
+    string? FirstName, ExperienceLevel ExperienceLevel, MeasurementSystem MeasurementSystem, PrimaryGoal? Goal,
+    WeightOverview Weight, int MealsLoggedToday, int ActivityMinutesToday, bool ActivityLoggedToday, HabitDay? HabitsToday = null);
 
 public sealed record DashboardResponse(
     DateOnly Date,
@@ -17,9 +30,10 @@ public sealed record DashboardResponse(
     bool WithinFlexibleRange,
     IReadOnlyList<NutrientProgress> Progress,
     DailyMealsResponse Meals,
-    WeeklyProgressResponse? WeeklyProgress);
+    WeeklyProgressResponse? WeeklyProgress,
+    HomeContext? Home = null);
 
-public sealed class DashboardService(NutritionTargetService targets, MealService meals, WeeklyReviewService reviews)
+public sealed class DashboardService(NutritionTargetService targets, MealService meals, WeeklyReviewService reviews, LumaDbContext db)
 {
     public async Task<DashboardResponse> GetAsync(Guid userId, DateOnly date, string language, CancellationToken ct)
     {
@@ -50,6 +64,30 @@ public sealed class DashboardService(NutritionTargetService targets, MealService
 
         var within = target is { MinimumCaloriesInRange: { } min, MaximumCaloriesInRange: { } max } && c.Calories >= min && c.Calories <= max;
         return new DashboardResponse(date, target, c, target?.DailyCalories is { } kcal ? Math.Round(kcal - c.Calories, 1) : null,
-            within, progress, day, weekly);
+            within, progress, day, weekly, await HomeAsync(userId, date, day, weekly?.TrendKgPerWeek, ct));
+    }
+
+    private async Task<HomeContext?> HomeAsync(Guid userId, DateOnly date, DailyMealsResponse day, double? trend, CancellationToken ct)
+    {
+        var profile = await db.Profiles.AsNoTracking().Where(p => p.UserId == userId)
+            .Select(p => new { p.FirstName, p.ExperienceLevel, p.PrimaryGoal, p.CurrentWeightKg, p.TargetWeightKg, p.CreatedAt }).SingleOrDefaultAsync(ct);
+        if (profile is null) return null;
+        var system = await db.Accounts.Where(a => a.Id == userId).Select(a => a.MeasurementSystem).SingleAsync(ct);
+
+        // Only the first and the latest entries are read, not the whole history.
+        var weights = db.WeightEntries.AsNoTracking().Where(w => w.UserId == userId && w.Date <= date);
+        var first = await weights.OrderBy(w => w.Date).ThenBy(w => w.CreatedAt).Select(w => new { w.Date, w.WeightKg }).FirstOrDefaultAsync(ct);
+        var latest = await weights.OrderByDescending(w => w.Date).ThenByDescending(w => w.CreatedAt).Select(w => new { w.Date, w.WeightKg }).FirstOrDefaultAsync(ct);
+        var weight = new WeightOverview(
+            first?.WeightKg ?? profile.CurrentWeightKg, first?.Date ?? (profile.CurrentWeightKg is null ? null : DateOnly.FromDateTime(profile.CreatedAt.UtcDateTime)),
+            latest?.WeightKg, latest?.Date, profile.TargetWeightKg, trend, latest?.Date == date);
+
+        // Grouped so "nothing recorded" (no row) is told apart from a recorded total; SUM over no rows returns 0.
+        var activity = await db.ActivityEntries.Where(a => a.UserId == userId && a.Date == date).GroupBy(_ => 1)
+            .Select(g => new { Minutes = g.Sum(a => a.Minutes) }).SingleOrDefaultAsync(ct);
+        var habits = await db.HabitEntries.AsNoTracking().Where(h => h.UserId == userId && h.Date == date)
+            .Select(h => new HabitDay(h.Date, h.WaterMl, h.SleepMinutes, h.Steps)).SingleOrDefaultAsync(ct);
+        return new HomeContext(profile.FirstName, profile.ExperienceLevel, system, profile.PrimaryGoal, weight,
+            day.Meals.Count(m => m.Items.Count > 0), activity?.Minutes ?? 0, activity is not null, habits);
     }
 }

@@ -51,6 +51,11 @@ public sealed class ProfileController(ProfileService profiles) : ControllerBase
 
     [HttpPut]
     public Task<ProfileUpdateResponse> Put(ProfileRequest r, CancellationToken ct) => profiles.UpdateAsync(User.UserId(), r, Request.Language(), ct);
+
+    /// <summary>Beginner / Intermediate / Advanced: how much the app explains. Never changes targets.</summary>
+    [HttpPut("experience-level")]
+    public Task<ProfileResponse> SetExperienceLevel(ExperienceLevelRequest r, CancellationToken ct) =>
+        profiles.SetExperienceLevelAsync(User.UserId(), r.ExperienceLevel!.Value, ct);
 }
 
 [ApiController, Route("api/nutrition"), Authorize(Policy = ConsentPolicies.HealthData)]
@@ -86,8 +91,13 @@ public sealed class NutritionController(NutritionTargetService targets, WeeklyRe
 }
 
 [ApiController, Route("api/foods"), Authorize(Policy = ConsentPolicies.HealthData)]
-public sealed class FoodsController(FoodService foods) : ControllerBase
+public sealed class FoodsController(FoodService foods, GuideAndCompareService compare) : ControllerBase
 {
+    /// <summary>Two foods side by side at the same amount (in each food's base unit), with neutral difference sentences. Free.</summary>
+    [HttpGet("compare")]
+    public Task<FoodCompareResponse> Compare([FromQuery] Guid a, [FromQuery] Guid b, CancellationToken ct, [FromQuery] double amount = 100) =>
+        compare.CompareAsync(User.UserId(), a, b, amount, Request.Language(), ct);
+
     /// <summary>Search by food name and/or brand.</summary>
     [HttpGet("search")]
     public Task<IReadOnlyList<FoodResponse>> Search([FromQuery] string q, CancellationToken ct) => foods.SearchAsync(User.UserId(), q ?? "", ct, Request.Language());
@@ -212,6 +222,72 @@ public sealed class TrackingController(TrackingService tracking, WeeklyReviewSer
         dashboard.GetAsync(User.UserId(), date ?? Today, Request.Language(), ct);
 }
 
+[ApiController, Route("api"), Authorize(Policy = ConsentPolicies.HealthData)]
+public sealed class HabitsAndMeasurementsController(HabitsAndMeasurementsService service, TimeProvider clock) : ControllerBase
+{
+    private DateOnly Today => DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+
+    [HttpGet("habits")]
+    public Task<IReadOnlyList<HabitDay>> Habits([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken ct) =>
+        service.HabitsAsync(User.UserId(), from ?? Today.AddDays(-30), to ?? Today.AddDays(1), ct);
+
+    [HttpGet("habits/{date}")]
+    public Task<HabitDay> Habit(DateOnly date, CancellationToken ct) => service.HabitAsync(User.UserId(), date, ct);
+
+    /// <summary>Saves the day's water, sleep and steps (null = not recorded; all null removes the day).</summary>
+    [HttpPut("habits/{date}")]
+    public Task<HabitDay> SetHabits(DateOnly date, HabitRequest r, CancellationToken ct) => service.SetHabitsAsync(User.UserId(), date, r, ct);
+
+    [HttpGet("body-measurements")]
+    public Task<IReadOnlyList<MeasurementDay>> Measurements([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken ct) =>
+        service.MeasurementsAsync(User.UserId(), from ?? Today.AddDays(-365), to ?? Today.AddDays(1), ct);
+
+    /// <summary>Saves (or replaces) the measurements for a day. Stored in cm.</summary>
+    [HttpPut("body-measurements/{date}")]
+    public Task<MeasurementDay> SetMeasurements(DateOnly date, MeasurementRequest r, CancellationToken ct) =>
+        service.SetMeasurementsAsync(User.UserId(), date, r, ct);
+
+    [HttpDelete("body-measurements/{date}")]
+    public async Task<IActionResult> DeleteMeasurements(DateOnly date, CancellationToken ct)
+    {
+        await service.DeleteMeasurementsAsync(User.UserId(), date, ct);
+        return NoContent();
+    }
+}
+
+/// <summary>Progress reports, calculated from raw entries on request. Premium parts are checked here, on the server.</summary>
+[ApiController, Route("api/reports"), Authorize(Policy = ConsentPolicies.HealthData)]
+public sealed class ReportsController(ReportService reports) : ControllerBase
+{
+    /// <summary>Monday-to-Sunday week containing <paramref name="weekStart"/> (default: this week).</summary>
+    [HttpGet("weekly")]
+    public Task<WeeklyReportResponse> Weekly([FromQuery] DateOnly? weekStart, CancellationToken ct) =>
+        reports.WeeklyAsync(User.UserId(), weekStart, Request.Language(), ct);
+
+    /// <summary><paramref name="month"/> as yyyy-MM (default: this month). Free: this and last month.</summary>
+    [HttpGet("monthly")]
+    public Task<MonthlyReportResponse> Monthly([FromQuery] string? month, CancellationToken ct) =>
+        reports.MonthlyAsync(User.UserId(), month, Request.Language(), ct);
+
+    /// <summary>Premium: the monthly report as a PDF file.</summary>
+    [HttpGet("monthly/pdf")]
+    public async Task<IActionResult> MonthlyPdf([FromQuery] string? month, CancellationToken ct)
+    {
+        var bytes = await reports.MonthlyPdfAsync(User.UserId(), month, Request.Language(), ct);
+        return File(bytes, "application/pdf", $"luma-report-{(string.IsNullOrEmpty(month) ? "month" : month)}.pdf");
+    }
+
+    /// <summary>Chart data. 30 or 90 days on Free; 180 or 365 on Premium.</summary>
+    [HttpGet("trends")]
+    public Task<Luma.Nutrition.Reports.TrendReport> Trends([FromQuery] int days = 90, CancellationToken ct = default) =>
+        reports.TrendAsync(User.UserId(), days, ct);
+
+    /// <summary>Premium: month-by-month averages over the last 3, 6 or 12 months.</summary>
+    [HttpGet("compare")]
+    public Task<MonthComparisonResponse> Compare([FromQuery] int months = 3, CancellationToken ct = default) =>
+        reports.CompareAsync(User.UserId(), months, ct);
+}
+
 [ApiController, Route("api/favourites"), Authorize(Policy = ConsentPolicies.HealthData)]
 public sealed class FavouritesController(QuickLoggingService quick) : ControllerBase
 {
@@ -264,14 +340,46 @@ public sealed class CoachController(CoachService coach) : ControllerBase
     public Task<CoachResponse> Message(CoachRequest r, CancellationToken ct) => coach.ReplyAsync(User.UserId(), r, Request.Language(), ct);
 }
 
-[ApiController, Route("api/membership"), Authorize]
-public sealed class MembershipController(MembershipService membership) : ControllerBase
+/// <summary>
+/// Luma Academy. Free on every plan. Only needs sign-in: lesson progress is not health data, and people can read lessons
+/// before finishing their profile.
+/// </summary>
+[ApiController, Route("api/learn"), Authorize]
+public sealed class LearnController(AcademyService academy) : ControllerBase
 {
-    /// <summary>Plan, weekly AI allowances and whether to show ads.</summary>
-    [HttpGet]
-    public Task<MembershipOverview> Get(CancellationToken ct) => membership.OverviewAsync(User.UserId(), ct);
+    [HttpGet("modules")]
+    public Task<AcademyOverview> Modules(CancellationToken ct) => academy.OverviewAsync(User.UserId(), Request.Language(), ct);
 
-    /// <summary>Development only (Membership:AllowTestActivation): simulate Premium for N days, 0 to end it.</summary>
+    /// <summary>The visual portion guide: hand sizes and common household measures. Free, sign-in only.</summary>
+    [HttpGet("portion-guide")]
+    public PortionGuideView PortionGuide() => GuideAndCompareService.PortionGuideFor(Request.Language());
+
+    [HttpGet("lessons/{id}")]
+    public Task<LessonView> Lesson(string id, CancellationToken ct) => academy.LessonAsync(User.UserId(), id, Request.Language(), ct);
+
+    /// <summary>Finishes a lesson; quiz answers are scored here, never trusted from the app.</summary>
+    [HttpPost("lessons/{id}/complete")]
+    public Task<CompleteLessonResponse> Complete(string id, CompleteLessonRequest r, CancellationToken ct) =>
+        academy.CompleteAsync(User.UserId(), id, r, Request.Language(), ct);
+}
+
+[ApiController, Route("api/membership"), Authorize]
+public sealed class MembershipController(MembershipService membership, AiUsageService usage) : ControllerBase
+{
+    /// <summary>Plan, AI usage (free interactions left, Premium fair use), entitlements and whether to show ads.</summary>
+    [HttpGet]
+    public async Task<MembershipOverview> Get(CancellationToken ct) =>
+        await membership.OverviewAsync(User.UserId(), await usage.QuotaAsync(User.UserId(), ct), ct);
+
+    /// <summary>The account's AI interactions, newest first (the usage ledger, without request contents).</summary>
+    [HttpGet("ai-usage/history")]
+    public Task<IReadOnlyList<AiInteractionResponse>> AiHistory([FromQuery] int limit = 50, CancellationToken ct = default) =>
+        usage.HistoryAsync(User.UserId(), limit, ct);
+
+    /// <summary>
+    /// Development/Testing only, for allowlisted test accounts (Membership:AllowTestActivation + Membership:TestAccounts):
+    /// simulate Premium for N days (max 31), 0 to end it. 404 for everyone else.
+    /// </summary>
     [HttpPost("test-activate")]
     public async Task<IActionResult> TestActivate([FromQuery] int days = 7, CancellationToken ct = default)
     {
@@ -294,14 +402,16 @@ public sealed class RevenueCatWebhookController(MembershipService membership) : 
 }
 
 [ApiController, Route("api/me"), Authorize]
-public sealed class PrivacyController(PrivacyService privacy) : ControllerBase
+public sealed class PrivacyController(PrivacyService privacy, AuthService auth) : ControllerBase
 {
     [HttpGet("export")]
     public Task<object> Export(CancellationToken ct) => privacy.ExportAsync(User.UserId(), ct);
 
-    [HttpDelete]
-    public async Task<IActionResult> Delete(CancellationToken ct)
+    /// <summary>Deletes the account and all its data. Body: <c>{ "password": "…" }</c>.</summary>
+    [HttpDelete, EnableRateLimiting("auth")]
+    public async Task<IActionResult> Delete([FromBody] DeleteAccountRequest r, CancellationToken ct)
     {
+        await auth.VerifyPasswordAsync(User.UserId(), r.Password, ct);
         await privacy.DeleteAsync(User.UserId(), ct);
         return NoContent();
     }

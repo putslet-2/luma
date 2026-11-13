@@ -76,6 +76,7 @@ public class BalancedMacroApiTests(LumaApiFactory api)
     public async Task ExerciseAndImperialReferenceWeight_ArePersonalisedAndStored()
     {
         var c = await api.NewUserAsync();
+        await api.MakePremiumAsync(c); // non-Balanced strategies are Premium
         // 5 ft 9 in, 300 lb (BMI 44): a provided reference weight of 187.4 lb (85 kg).
         var body = await PutProfile(c, Profile(api.Clock.Today,
             new { system = "Imperial", heightFeet = 5, heightInches = 9, weightLb = 300, referenceWeightLb = 187.4 },
@@ -101,6 +102,7 @@ public class BalancedMacroApiTests(LumaApiFactory api)
     public async Task CarbohydrateOutsideReference_IsFlaggedAndExplained()
     {
         var c = await api.NewUserAsync();
+        await api.MakePremiumAsync(c); // non-Balanced strategies are Premium
         var t = (await PutProfile(c, Profile(api.Clock.Today, new { system = "Metric", heightCm = 160, weightKg = 75 },
             macro: "HigherProtein", sex: "Female", activity: "Sedentary"), "carbohydrate-below-reference-adjusted")).GetProperty("target");
 
@@ -176,5 +178,76 @@ public class BalancedMacroApiTests(LumaApiFactory api)
         Assert.Contains("recalculate it", prompt);
         Assert.DoesNotContain("referenceWeightKg", prompt);
         Assert.DoesNotContain("\"85", prompt);
+    }
+
+    // ------------------------------------------------------------------ Premium strategies
+
+    private static async Task<JsonElement> Current(HttpClient c) => await c.GetFromJsonAsync<JsonElement>("/api/nutrition/targets/current", Json);
+
+    private static string Strategy(JsonElement target) => target.GetProperty("macros").GetProperty("strategy").GetString()!;
+
+    [Theory]
+    [InlineData("HigherProtein")]
+    [InlineData("LowerCarbohydrate")]
+    [InlineData("HigherCarbohydrate")]
+    public async Task FreeUser_CannotChooseAPremiumStrategy(string strategy)
+    {
+        var c = await api.NewUserAsync();
+        await PutProfile(c, Profile(api.Clock.Today, new { system = "Metric", heightCm = 175, weightKg = 85 }));
+        var res = await c.PutAsJsonAsync("/api/profile", Profile(api.Clock.Today, new { system = "Metric", heightCm = 175, weightKg = 85 }, macro: strategy), Json);
+        Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+        Assert.Equal("premium_required", (await res.Content.ReadFromJsonAsync<JsonElement>(Json)).GetProperty("code").GetString());
+        Assert.Equal("Balanced", (await c.GetFromJsonAsync<JsonElement>("/api/profile", Json)).GetProperty("macroPreference").GetString());
+        Assert.Equal("Balanced", Strategy(await Current(c)));
+    }
+
+    [Fact]
+    public async Task FreeUser_GetsBalanced_FirstProfileWithAPremiumStrategyIsRefused()
+    {
+        var c = await api.NewUserAsync();
+        var res = await c.PutAsJsonAsync("/api/profile", Profile(api.Clock.Today, new { system = "Metric", heightCm = 175, weightKg = 85 }, macro: "LowerCarbohydrate"), Json);
+        Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync("/api/profile")).StatusCode); // nothing saved
+    }
+
+    [Fact]
+    public async Task PremiumStrategy_FallsBackToBalancedWhenPremiumEnds_AndReturnsWithPremium()
+    {
+        var c = await api.NewUserAsync();
+        var measurements = new { system = "Metric", heightCm = 175, weightKg = 85 };
+        await api.MakePremiumAsync(c);
+        var premium = (await PutProfile(c, Profile(api.Clock.Today, measurements, macro: "HigherProtein"))).GetProperty("target");
+        Assert.Equal("HigherProtein", Strategy(premium));
+
+        await api.EndPremiumAsync(c);
+        var free = await Current(c);
+        Assert.Equal("Balanced", Strategy(free));
+        Assert.Contains("macro_strategy_requires_premium", free.GetProperty("explanationCodes").EnumerateArray().Select(e => e.GetString()));
+        Assert.True(free.GetProperty("proteinGrams").GetInt32() < premium.GetProperty("proteinGrams").GetInt32());
+        // Calories don't depend on the strategy; macros still add up.
+        Assert.Equal(premium.GetProperty("dailyCalories").GetInt32(), free.GetProperty("dailyCalories").GetInt32());
+
+        // The choice is kept, and a Free user can still edit the rest of the profile without being blocked.
+        Assert.Equal("HigherProtein", (await c.GetFromJsonAsync<JsonElement>("/api/profile", Json)).GetProperty("macroPreference").GetString());
+        var edited = (await PutProfile(c, Profile(api.Clock.Today, new { system = "Metric", heightCm = 175, weightKg = 84 }, macro: "HigherProtein"))).GetProperty("target");
+        Assert.Equal("Balanced", Strategy(edited));
+
+        await api.MakePremiumAsync(c);
+        Assert.Equal("HigherProtein", Strategy(await Current(c)));
+    }
+
+    [Fact]
+    public async Task ServerRecalculates_TheClientCannotSupplyMacroValues()
+    {
+        var c = await api.NewUserAsync();
+        await PutProfile(c, Profile(api.Clock.Today, new { system = "Metric", heightCm = 175, weightKg = 85 }));
+        var before = await Current(c);
+        // There is no endpoint that accepts target numbers; "calculate" takes no body values.
+        var res = await c.PostAsJsonAsync("/api/nutrition/calculate", new { proteinGrams = 400, dailyCalories = 900, strategy = "HigherProtein" }, Json);
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var after = await res.Content.ReadFromJsonAsync<JsonElement>(Json);
+        Assert.Equal(before.GetProperty("proteinGrams").GetInt32(), after.GetProperty("proteinGrams").GetInt32());
+        Assert.Equal(before.GetProperty("dailyCalories").GetInt32(), after.GetProperty("dailyCalories").GetInt32());
+        Assert.Equal("Balanced", Strategy(after));
     }
 }

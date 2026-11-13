@@ -1,0 +1,435 @@
+{
+  "id": "habits",
+  "order": 5,
+  "icon": "habits",
+  "title": {
+    "en": "Everyday habits",
+    "pt-BR": "Hábitos do dia a dia"
+  },
+  "summary": {
+    "en": "Sleep, movement, hunger, emotions and planning.",
+    "pt-BR": "Sono, movimento, fome, emoções e planejamento."
+  },
+  "lessons": [
+    {
+      "id": "habits-sleep",
+      "minutes": 3,
+      "title": {
+        "en": "Sleep and appetite",
+        "pt-BR": "Sono e apetite"
+      },
+      "summary": {
+        "en": "Tired days are hungrier days.",
+        "pt-BR": "Dias cansados são dias com mais fome."
+      },
+      "body": {
+        "en": [
+          "Short or poor sleep tends to increase hunger and cravings, especially for sweet and fatty foods, and makes it harder to be active.",
+          "Most adults feel best with around 7 to 9 hours. Regular bed and wake times, less screen light before bed and a cool, dark room can help.",
+          "After a bad night, be kind to yourself: plan simple meals and don't expect a perfect day."
+        ],
+        "pt-BR": [
+          "Dormir pouco ou mal costuma aumentar a fome e a vontade de comer, principalmente doces e gorduras, e dificulta se mexer.",
+          "A maioria dos adultos se sente melhor com cerca de 7 a 9 horas. Horários regulares, menos tela antes de dormir e um quarto fresco e escuro podem ajudar.",
+          "Depois de uma noite ruim, pegue leve com você: planeje refeições simples e não espere um dia perfeito."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "Poor sleep increases hunger and cravings.",
+          "Aim for regular sleep times.",
+          "Plan simple meals after a bad night."
+        ],
+        "pt-BR": [
+          "Dormir mal aumenta a fome e a vontade de comer.",
+          "Busque horários regulares de sono.",
+          "Planeje refeições simples depois de uma noite ruim."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "After a short night's sleep, people often…",
+            "pt-BR": "Depois de dormir pouco, as pessoas costumam…"
+          },
+          "options": {
+            "en": [
+              "feel less hungry",
+              "feel hungrier and crave sweets",
+              "burn much more energy"
+            ],
+            "pt-BR": [
+              "sentir menos fome",
+              "sentir mais fome e vontade de doce",
+              "gastar muito mais energia"
+            ]
+          },
+          "answer": 1,
+          "explanation": {
+            "en": "Sleep affects the hormones that control hunger and fullness.",
+            "pt-BR": "O sono afeta os hormônios que controlam fome e saciedade."
+          }
+        },
+        {
+          "question": {
+            "en": "Which helps sleep?",
+            "pt-BR": "O que ajuda o sono?"
+          },
+          "options": {
+            "en": [
+              "Bright screens in bed",
+              "A big coffee at night",
+              "Regular bed and wake times"
+            ],
+            "pt-BR": [
+              "Telas claras na cama",
+              "Um café grande à noite",
+              "Horários regulares para dormir e acordar"
+            ]
+          },
+          "answer": 2,
+          "explanation": {
+            "en": "A regular rhythm helps your body know when to sleep.",
+            "pt-BR": "Um ritmo regular ajuda o corpo a saber a hora de dormir."
+          }
+        }
+      ]
+    },
+    {
+      "id": "habits-movement",
+      "minutes": 3,
+      "title": {
+        "en": "Moving more, your way",
+        "pt-BR": "Mexer-se mais, do seu jeito"
+      },
+      "summary": {
+        "en": "Every bit of movement counts.",
+        "pt-BR": "Todo movimento conta."
+      },
+      "body": {
+        "en": [
+          "WHO guidelines suggest at least 150 minutes of moderate activity a week for adults, such as brisk walking, plus muscle-strengthening activities on two days.",
+          "If that sounds like a lot, start small. Ten-minute walks, taking the stairs or dancing at home all count, and they add up.",
+          "Activity helps health, mood and keeping weight off. Strength exercises also help keep muscle while you lose weight."
+        ],
+        "pt-BR": [
+          "As diretrizes da OMS sugerem pelo menos 150 minutos de atividade moderada por semana para adultos, como caminhada rápida, mais exercícios de fortalecimento em dois dias.",
+          "Se parecer muito, comece pequeno. Caminhadas de dez minutos, subir escadas ou dançar em casa contam, e vão somando.",
+          "A atividade ajuda a saúde, o humor e a manter o peso. Exercícios de força também ajudam a manter os músculos enquanto você perde peso."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "Aim towards 150 minutes a week.",
+          "Short bouts add up.",
+          "Strength exercise helps keep muscle."
+        ],
+        "pt-BR": [
+          "Busque chegar a 150 minutos por semana.",
+          "Períodos curtos vão somando.",
+          "Exercício de força ajuda a manter os músculos."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "Do 10-minute walks count?",
+            "pt-BR": "Caminhadas de 10 minutos contam?"
+          },
+          "options": {
+            "en": [
+              "Yes, they add up",
+              "No, only 1-hour sessions count",
+              "Only if you run"
+            ],
+            "pt-BR": [
+              "Sim, vão somando",
+              "Não, só sessões de 1 hora contam",
+              "Só se você correr"
+            ]
+          },
+          "answer": 0,
+          "explanation": {
+            "en": "All movement counts towards your weekly total.",
+            "pt-BR": "Todo movimento conta para o total da semana."
+          }
+        },
+        {
+          "question": {
+            "en": "Why add strength exercises while losing weight?",
+            "pt-BR": "Por que incluir exercícios de força ao perder peso?"
+          },
+          "options": {
+            "en": [
+              "They burn all the fat",
+              "To help keep muscle",
+              "They replace eating well"
+            ],
+            "pt-BR": [
+              "Queimam toda a gordura",
+              "Para ajudar a manter os músculos",
+              "Substituem comer bem"
+            ]
+          },
+          "answer": 1,
+          "explanation": {
+            "en": "Strength work, with enough protein, helps you keep muscle.",
+            "pt-BR": "Treino de força, com proteína suficiente, ajuda a manter os músculos."
+          }
+        }
+      ]
+    },
+    {
+      "id": "habits-hunger",
+      "minutes": 3,
+      "title": {
+        "en": "Hunger and fullness",
+        "pt-BR": "Fome e saciedade"
+      },
+      "summary": {
+        "en": "Listening to your body's signals.",
+        "pt-BR": "Ouvindo os sinais do corpo."
+      },
+      "body": {
+        "en": [
+          "Physical hunger builds gradually and many foods would satisfy it. A craving is often sudden and for one specific food.",
+          "Fullness signals take some minutes to arrive. Eating slowly, without screens, and pausing in the middle of a meal makes them easier to notice.",
+          "Aim to finish meals comfortably satisfied, not stuffed. Being very hungry before a meal makes this harder, so regular meals help."
+        ],
+        "pt-BR": [
+          "A fome física aparece aos poucos e muitos alimentos a satisfariam. A vontade de comer costuma ser repentina e por um alimento específico.",
+          "Os sinais de saciedade levam alguns minutos para chegar. Comer devagar, sem telas, e fazer uma pausa no meio da refeição ajuda a percebê-los.",
+          "Procure terminar as refeições confortavelmente satisfeito, não empanturrado. Chegar com muita fome dificulta isso, então refeições regulares ajudam."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "Physical hunger builds slowly; cravings are sudden.",
+          "Eat slowly to notice fullness.",
+          "Regular meals prevent extreme hunger."
+        ],
+        "pt-BR": [
+          "A fome física vem devagar; a vontade é repentina.",
+          "Coma devagar para perceber a saciedade.",
+          "Refeições regulares evitam fome extrema."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "Which is more typical of physical hunger?",
+            "pt-BR": "O que é mais típico da fome física?"
+          },
+          "options": {
+            "en": [
+              "It comes on suddenly for one food",
+              "It only happens at night",
+              "It builds gradually and many foods would do"
+            ],
+            "pt-BR": [
+              "Aparece de repente por um alimento",
+              "Só acontece à noite",
+              "Aparece aos poucos e muitos alimentos serviriam"
+            ]
+          },
+          "answer": 2,
+          "explanation": {
+            "en": "Cravings are usually sudden and specific; hunger is gradual.",
+            "pt-BR": "A vontade costuma ser repentina e específica; a fome é gradual."
+          }
+        },
+        {
+          "question": {
+            "en": "Why does eating slowly help?",
+            "pt-BR": "Por que comer devagar ajuda?"
+          },
+          "options": {
+            "en": [
+              "Fullness signals take minutes to arrive",
+              "Food has fewer calories",
+              "It speeds up digestion"
+            ],
+            "pt-BR": [
+              "Os sinais de saciedade levam minutos para chegar",
+              "A comida fica com menos calorias",
+              "Acelera a digestão"
+            ]
+          },
+          "answer": 0,
+          "explanation": {
+            "en": "Slowing down gives your body time to tell you it's had enough.",
+            "pt-BR": "Ir mais devagar dá tempo para o corpo avisar que já basta."
+          }
+        }
+      ]
+    },
+    {
+      "id": "habits-emotions",
+      "minutes": 4,
+      "title": {
+        "en": "Stress and emotional eating",
+        "pt-BR": "Estresse e comer emocional"
+      },
+      "summary": {
+        "en": "Eating for comfort is human. Here's how to handle it.",
+        "pt-BR": "Comer por conforto é humano. Veja como lidar."
+      },
+      "body": {
+        "en": [
+          "Everyone sometimes eats because of stress, boredom, sadness or celebration. It isn't a lack of willpower; food is a quick source of comfort.",
+          "When you notice the urge, pause and ask what you need. Sometimes it's food; sometimes it's rest, a walk, a glass of water or talking to someone. If you do eat, enjoy it without guilt and carry on.",
+          "If eating often feels out of your control, or brings strong guilt or secrecy, please talk to a doctor, psychologist or registered dietitian. Support helps, and you deserve it."
+        ],
+        "pt-BR": [
+          "Todo mundo às vezes come por estresse, tédio, tristeza ou comemoração. Não é falta de força de vontade; a comida é uma fonte rápida de conforto.",
+          "Quando perceber a vontade, faça uma pausa e pergunte o que você precisa. Às vezes é comida; às vezes é descanso, uma caminhada, um copo de água ou conversar com alguém. Se comer, aproveite sem culpa e siga em frente.",
+          "Se comer muitas vezes parece fora do seu controle, ou traz muita culpa ou segredo, converse com um médico, psicólogo ou nutricionista. Apoio ajuda, e você merece."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "Emotional eating is common and human.",
+          "Pause and ask what you need.",
+          "Ask for professional support if eating feels out of control."
+        ],
+        "pt-BR": [
+          "Comer emocional é comum e humano.",
+          "Faça uma pausa e pergunte o que você precisa.",
+          "Busque apoio profissional se comer parecer fora de controle."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "Eating because of stress means…",
+            "pt-BR": "Comer por estresse significa…"
+          },
+          "options": {
+            "en": [
+              "you have no willpower",
+              "you're human; food is a quick comfort",
+              "you should stop eating for a day"
+            ],
+            "pt-BR": [
+              "que você não tem força de vontade",
+              "que você é humano; comida é um conforto rápido",
+              "que você deve ficar um dia sem comer"
+            ]
+          },
+          "answer": 1,
+          "explanation": {
+            "en": "It's common. Noticing it is the first step to choosing what helps.",
+            "pt-BR": "É comum. Perceber é o primeiro passo para escolher o que ajuda."
+          }
+        },
+        {
+          "question": {
+            "en": "If eating often feels out of control, a good step is…",
+            "pt-BR": "Se comer muitas vezes parece fora de controle, um bom passo é…"
+          },
+          "options": {
+            "en": [
+              "eat much less to compensate",
+              "stop tracking forever",
+              "talk to a health professional"
+            ],
+            "pt-BR": [
+              "comer muito menos para compensar",
+              "parar de registrar para sempre",
+              "conversar com um profissional de saúde"
+            ]
+          },
+          "answer": 2,
+          "explanation": {
+            "en": "Doctors, psychologists and dietitians can help, without judgement.",
+            "pt-BR": "Médicos, psicólogos e nutricionistas podem ajudar, sem julgamento."
+          }
+        }
+      ]
+    },
+    {
+      "id": "habits-planning",
+      "minutes": 3,
+      "title": {
+        "en": "Planning and shopping",
+        "pt-BR": "Planejamento e compras"
+      },
+      "summary": {
+        "en": "A little planning makes good choices easy.",
+        "pt-BR": "Um pouco de planejamento facilita as boas escolhas."
+      },
+      "body": {
+        "en": [
+          "Deciding a few meals ahead and shopping with a list means fewer last-minute choices when you're tired and hungry.",
+          "Keep easy basics at home: rice, beans, eggs, frozen vegetables, fruit, oats and yoghurt. Cooking extra beans or rice for the next days saves time.",
+          "Planning doesn't need to be rigid. Even knowing tomorrow's lunch is a good start."
+        ],
+        "pt-BR": [
+          "Decidir algumas refeições com antecedência e ir às compras com lista significa menos escolhas de última hora quando você está cansado e com fome.",
+          "Tenha o básico fácil em casa: arroz, feijão, ovos, legumes congelados, frutas, aveia e iogurte. Cozinhar feijão ou arroz a mais para os próximos dias economiza tempo.",
+          "Planejar não precisa ser rígido. Saber o almoço de amanhã já é um bom começo."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "Shop with a list.",
+          "Keep easy basics at home.",
+          "Start by planning one meal ahead."
+        ],
+        "pt-BR": [
+          "Faça compras com lista.",
+          "Tenha o básico fácil em casa.",
+          "Comece planejando uma refeição."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "Why does planning help?",
+            "pt-BR": "Por que planejar ajuda?"
+          },
+          "options": {
+            "en": [
+              "Fewer last-minute choices when tired and hungry",
+              "Food gets fewer calories",
+              "You never need to cook"
+            ],
+            "pt-BR": [
+              "Menos escolhas de última hora quando cansado e com fome",
+              "A comida fica com menos calorias",
+              "Você nunca precisa cozinhar"
+            ]
+          },
+          "answer": 0,
+          "explanation": {
+            "en": "Decisions are harder when you're tired and hungry; planning makes them in advance.",
+            "pt-BR": "Decidir é mais difícil com cansaço e fome; planejar adianta essas decisões."
+          }
+        },
+        {
+          "question": {
+            "en": "A good first step in planning is…",
+            "pt-BR": "Um bom primeiro passo no planejamento é…"
+          },
+          "options": {
+            "en": [
+              "planning every meal for a month",
+              "knowing tomorrow's lunch",
+              "buying only ready meals"
+            ],
+            "pt-BR": [
+              "planejar todas as refeições do mês",
+              "saber o almoço de amanhã",
+              "comprar só comida pronta"
+            ]
+          },
+          "answer": 1,
+          "explanation": {
+            "en": "Small, realistic plans are easier to keep.",
+            "pt-BR": "Planos pequenos e realistas são mais fáceis de manter."
+          }
+        }
+      ]
+    }
+  ]
+}

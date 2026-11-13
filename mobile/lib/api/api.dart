@@ -1,25 +1,38 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../config/app_config.dart';
 import 'models.dart';
 
 /// The app only talks to the Luma backend. No AI or food-database credentials ever live in the app.
-const apiUrl = String.fromEnvironment('API_URL', defaultValue: 'http://localhost:5299');
+/// The address comes from [AppConfig] (one place, checked at start-up).
 
 class ApiException implements Exception {
-  ApiException(this.status, this.code);
+  ApiException(this.status, this.code, [this.details = const {}]);
   final int status;
   final String code;
+
+  /// The whole problem response, e.g. `freeLimit` and `remainingInteractions` for `AI_QUOTA_EXCEEDED`.
+  final Map<String, dynamic> details;
   @override
   String toString() => 'ApiException($status, $code)';
 }
 
 class Api {
-  Api({http.Client? client}) : _http = client ?? http.Client();
+  Api({http.Client? client, String? baseUrl}) : _http = client ?? http.Client(), baseUrl = baseUrl ?? AppConfig.current.apiUrl;
+
+  /// How long to wait for the server. AI requests (text, photo, coach) can take a while; everything else is quick.
+  static const timeout = Duration(seconds: 20);
+  static const aiTimeout = Duration(seconds: 90);
+
+  /// Code of the [ApiException] thrown when the server can't be reached or doesn't answer in time.
+  static const networkError = 'network_error';
 
   final http.Client _http;
+  final String baseUrl;
   String? token;
   String language = 'en';
   void Function()? onUnauthorized;
@@ -31,27 +44,52 @@ class Api {
     if (token != null) 'Authorization': 'Bearer $token',
   };
 
-  Future<dynamic> _send(String method, String path, [Object? body]) async {
-    final request = http.Request(method, Uri.parse('$apiUrl$path'))..headers.addAll(_headers(json: body != null));
+  Future<dynamic> _send(String method, String path, [Object? body, String? idempotencyKey]) async {
+    final request = http.Request(method, Uri.parse('$baseUrl$path'))
+      ..headers.addAll(_headers(json: body != null))
+      ..headers.addAll({'Idempotency-Key': ?idempotencyKey});
     if (body != null) request.body = jsonEncode(body);
-    return _handle(await http.Response.fromStream(await _http.send(request)));
+    return _handle(await _receive(request, idempotencyKey != null ? aiTimeout : timeout));
+  }
+
+  /// Sends and reads the whole response within [limit]. A connection failure or timeout becomes
+  /// `ApiException(0, network_error)`, so screens show "can't reach Luma" instead of hanging or crashing.
+  Future<http.Response> _receive(http.BaseRequest request, Duration limit) async {
+    try {
+      return await _http.send(request).then(http.Response.fromStream).timeout(limit);
+    } on TimeoutException {
+      throw ApiException(0, networkError);
+    } on http.ClientException {
+      throw ApiException(0, networkError);
+    }
   }
 
   dynamic _handle(http.Response res) {
     if (res.statusCode == 401 && token != null) onUnauthorized?.call();
     if (res.statusCode >= 400) {
       var code = 'http_${res.statusCode}';
+      var details = const <String, dynamic>{};
       try {
         final problem = jsonDecode(res.body) as Map<String, dynamic>;
         code = (problem['code'] ?? problem['title'] ?? code) as String;
+        details = problem;
       } catch (_) {}
-      throw ApiException(res.statusCode, code);
+      throw ApiException(res.statusCode, code, details);
     }
     if (res.statusCode == 204 || res.body.isEmpty) return null;
     return jsonDecode(utf8.decode(res.bodyBytes));
   }
 
   Future<dynamic> get(String path) => _send('GET', path);
+
+  /// A file download (e.g. a PDF). Errors are reported like any other request.
+  Future<Uint8List> getBytes(String path) async {
+    final request = http.Request('GET', Uri.parse('$baseUrl$path'))..headers.addAll(_headers());
+    final res = await _receive(request, timeout);
+    if (res.statusCode >= 400) _handle(res);
+    return res.bodyBytes;
+  }
+
   Future<dynamic> post(String path, [Object? body]) => _send('POST', path, body ?? const {});
   Future<dynamic> put(String path, [Object? body]) => _send('PUT', path, body ?? const {});
   Future<dynamic> patch(String path, Object body) => _send('PATCH', path, body);
@@ -70,6 +108,8 @@ class Api {
   // --- Profile & targets
   Future<Map<String, dynamic>> profile() async => (await get('/api/profile')) as Map<String, dynamic>;
   Future<Target> saveProfile(Map<String, dynamic> body) async => Target.fromJson((await put('/api/profile', body))['target'] as Map<String, dynamic>);
+  /// Presentation only; the server never recalculates targets for this.
+  Future<void> setExperienceLevel(String level) => put('/api/profile/experience-level', {'experienceLevel': level});
   Future<Dashboard> dashboard(String date) async => Dashboard.fromJson(await get('/api/dashboard?date=$date') as Map<String, dynamic>);
 
   // --- Foods
@@ -89,13 +129,16 @@ class Api {
   Future<Food> createFood(Map<String, dynamic> body) async => Food.fromJson(await post('/api/foods', body) as Map<String, dynamic>);
 
   // --- Meal logging
-  Future<MealDraft> parseText(String text) async => MealDraft.fromJson(await post('/api/meals/parse-text', {'text': text}) as Map<String, dynamic>);
+  // AI requests carry an Idempotency-Key: a retry of the same request is never charged twice.
+  Future<MealDraft> parseText(String text, {String? idempotencyKey}) async =>
+      MealDraft.fromJson(await _send('POST', '/api/meals/parse-text', {'text': text}, idempotencyKey) as Map<String, dynamic>);
 
-  Future<MealDraft> analyzePhoto(Uint8List bytes, String filename) async {
-    final request = http.MultipartRequest('POST', Uri.parse('$apiUrl/api/meals/analyze-photo'))
+  Future<MealDraft> analyzePhoto(Uint8List bytes, String filename, {String? idempotencyKey}) async {
+    final request = http.MultipartRequest('POST', Uri.parse('$baseUrl/api/meals/analyze-photo'))
       ..headers.addAll(_headers())
+      ..headers.addAll({'Idempotency-Key': ?idempotencyKey})
       ..files.add(http.MultipartFile.fromBytes('photo', bytes, filename: filename));
-    return MealDraft.fromJson(_handle(await http.Response.fromStream(await _http.send(request))) as Map<String, dynamic>);
+    return MealDraft.fromJson(_handle(await _receive(request, aiTimeout)) as Map<String, dynamic>);
   }
 
   Future<Map<String, dynamic>> saveMeal(Map<String, dynamic> body) async => (await post('/api/meals', body)) as Map<String, dynamic>;
@@ -162,10 +205,11 @@ class Api {
   Future<void> endFast() => post('/api/fasting/end');
 
   // --- Coach & privacy
-  Future<String> coach(List<Map<String, dynamic>> messages, String date) async =>
-      (await post('/api/coach/messages', {'messages': messages, 'date': date}))['reply'] as String;
+  Future<CoachReply> coach(List<Map<String, dynamic>> messages, String date, {String? idempotencyKey}) async =>
+      CoachReply.fromJson(await _send('POST', '/api/coach/messages', {'messages': messages, 'date': date}, idempotencyKey) as Map<String, dynamic>);
   Future<dynamic> exportData() => get('/api/me/export');
-  Future<void> deleteAccount() => delete('/api/me');
+  /// Deletes the account; the server asks for the password again (403 `password_incorrect` if wrong).
+  Future<void> deleteAccount(String password) => _send('DELETE', '/api/me', {'password': password});
 }
 
 String isoDate(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';

@@ -50,23 +50,61 @@ cd backend && dotnet run --project src/Luma.Api --launch-profile http      # htt
 cd mobile && flutter run -d chrome --web-port 8081 --dart-define=API_URL=http://localhost:5299
 ```
 
-For a phone, use `flutter run` with the device connected and `--dart-define=API_URL=http://<your-mac-ip>:5299`.
-iOS builds also need CocoaPods (`brew install cocoapods` or `sudo gem install cocoapods`), which isn't installed yet.
+For a phone, use `flutter run` with the device connected and `--dart-define=API_URL=http://<your-mac-ip>:5299`
+(start the API with `--urls http://0.0.0.0:5299` so the phone can reach it). iOS builds need CocoaPods.
 The web port must be 8081 in development because that is the origin the API allows (CORS).
+
+### App environments (`mobile/lib/config/app_config.dart`)
+
+The app's only configuration is the environment and the API address, set at build time:
+
+| `APP_ENV` | `API_URL` | Allowed in |
+|---|---|---|
+| `development` (default for debug/profile builds) | defaults to `http://localhost:5299`; `http://` and local-network addresses allowed | debug and profile builds only |
+| `staging` | required, `https://`, public host | any build |
+| `production` (default for release builds) | required, `https://`, public host | any build |
+
+A release build with `APP_ENV=development`, no `API_URL`, `http://`, or a local/private address (localhost, 10.x,
+192.168.x, 172.16–31.x, `.local`, …) shows "Luma isn't set up correctly" instead of contacting any server, so a
+development address can't ship by accident. **There is no production URL yet**, so production builds stay blocked
+until you have one. Requests time out (20 s, AI 90 s) and an unreachable server shows "Can't reach Luma".
+
+### Android release
+
+1. Create an upload key once and keep it out of the repository (and backed up):
+   `keytool -genkeypair -v -keystore ~/luma-upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000`
+2. Create `mobile/android/key.properties` (git-ignored):
+   ```
+   storeFile=/Users/<you>/luma-upload.jks
+   storePassword=…
+   keyAlias=upload
+   keyPassword=…
+   ```
+   Release builds refuse to run without it (they never fall back to the debug key).
+3. Build the App Bundle for Google Play:
+   ```bash
+   cd mobile && APP_ENV=production API_URL=https://<your-api> tool/build_release.sh
+   ```
+   The script refuses non-https and local addresses, shrinks and obfuscates the code, and writes the symbols for crash
+   reports to `build/symbols/android` (keep them, don't ship them). Play then delivers only each phone's own
+   architecture and screen density.
+
+Release builds also: never back up or transfer app data (the sign-in token is tied to the phone), and don't request
+the advertising ID or Android ad-tracking APIs. The test APK used a *profile* build (development, http allowed).
 
 ### Test
 
 ```bash
-cd backend && dotnet test            # 1004 unit tests + 140 integration tests (uses database luma_test)
+cd backend && dotnet test            # 1080 unit tests + 242 integration tests (uses database luma_test)
 ```
 
 ```bash
-cd mobile && flutter analyze && flutter test   # 146 tests, incl. large-text layouts, screen-reader labels, contrast
+cd mobile && flutter analyze && flutter test   # 286 tests, incl. large-text layouts, screen-reader labels, contrast
 ```
 
 ## API
 
-`POST /api/auth/register|login` · `GET/POST /api/consents` · `GET/PUT /api/profile` ·
+`POST /api/auth/register|login` · `GET/POST /api/consents` · `GET/PUT /api/profile` · `PUT /api/profile/experience-level` ·
 `GET /api/nutrition/targets/current` · `POST /api/nutrition/calculate` · `GET /api/nutrition/history` ·
 `GET /api/nutrition/weekly-review` · `POST /api/nutrition/weekly-review/{id}/accept|reject` ·
 `GET /api/foods/search?q=` (name or brand) · `GET /api/foods/{id}` (with portions) · `GET /api/foods/barcode/{code}` · `POST /api/foods` ·
@@ -74,9 +112,56 @@ cd mobile && flutter analyze && flutter test   # 146 tests, incl. large-text lay
 `POST /api/meals` (the single save path; send `idempotencyKey`) · `GET /api/meals/daily` · `GET /api/meals/history` ·
 `PATCH|DELETE /api/meals/items/{id}` · `PUT /api/meals/days/{date}/complete` ·
 `POST|GET /api/weight-entries` · `POST /api/activity-entries` · `POST /api/wellbeing-entries` ·
-`GET /api/progress/weekly` · `GET /api/dashboard` · `GET /api/fasting` · `PUT|DELETE /api/fasting/plan` · `POST /api/fasting/start|end` · `GET /api/membership` · `POST /api/webhooks/revenuecat` · `POST /api/coach/messages` · `GET /api/me/export` · `DELETE /api/me`
+`GET /api/progress/weekly` · `GET /api/dashboard` · `GET /api/fasting` · `PUT|DELETE /api/fasting/plan` · `POST /api/fasting/start|end` · `GET /api/membership` · `POST /api/webhooks/revenuecat` · `POST /api/coach/messages` · `GET /api/learn/modules` · `GET /api/learn/lessons/{id}` · `POST /api/learn/lessons/{id}/complete` · `GET /api/learn/portion-guide` · `GET /api/foods/compare?a=&b=&amount=` ·
+`GET /api/habits` · `GET|PUT /api/habits/{date}` · `GET /api/body-measurements` · `PUT|DELETE /api/body-measurements/{date}` ·
+`GET /api/reports/weekly|monthly|trends|compare` · `GET /api/reports/monthly/pdf` (Premium) · `GET /api/me/export` · `DELETE /api/me`
 
 Send `Accept-Language: pt-BR` for Portuguese explanations.
+
+## Luma 1.1, Phase 1: Home, navigation and experience level
+
+- **Navigation:** Home · Food · Add · Progress · Learn. "Add" opens a menu: add food, scan barcode, take photo, record weight, record activity, ask Coach. Coach is also on Home; Settings is behind the profile button on Home.
+- **Experience level** (Beginner / Intermediate / Advanced): asked in onboarding (new users start on Beginner), changeable in Settings. It's presentation only. The server never recalculates for it, and tests check that targets are identical at every level. Existing users were migrated to Intermediate.
+- **First name** (optional, up to 50 characters): only used in the greeting.
+- **Home:**
+  - Greeting.
+  - One next step, picked in the app from the dashboard data and the local time (`lib/logic/next_action.dart`). A weigh-in is suggested at most once a week.
+  - Today's numbers, explained by level: Beginner gets sentences, Advanced gets the energy split and grams remaining.
+  - Today's habits and progress. The start, latest and goal weights come from real weigh-ins, and a missing one shows as "not recorded".
+  - Quick actions.
+  - "Why does this matter?" links to Learn.
+- **Learn:** replaced by Luma Academy in Phase 2 (below).
+- `GET /api/dashboard` now also returns `home` (first name, level, units, goal, weight overview, meals and activity today).
+
+Report: [docs/luma-1.1-phase1-report.md](docs/luma-1.1-phase1-report.md).
+
+## Luma 1.1, Phase 2: Luma Academy
+
+- **Learn tab = Luma Academy:** 6 modules (Energy basics, Nutrients, Building meals, Tracking well, Everyday habits, Understanding progress), 30 lessons in English and Portuguese. Free on every plan; it needs sign-in only, not health consent or Premium.
+- **Content** lives in `backend/src/Luma.Nutrition/Learning/Content/*.json` (embedded in the build) and is checked on startup and by tests: both languages complete, ids unique, quiz answers valid. Every lesson is `reviewed: false` until a registered dietitian reviews it, and the app says so.
+- **Quizzes:** 2 questions per lesson, scored on the server. The lesson endpoint never sends the answers; after checking, every question shows the right answer and why. Any score finishes the lesson (practice, not a test), retries are allowed, and the best score is kept.
+- **Progress:** `learning.lesson_progress` (one row per person and lesson: first finish date, best and last score, attempts). Included in the data export and deleted with the account.
+- **Home → "Why does this matter?"** now lists the matching Academy lessons (calories, protein, fibre, logging) and opens them.
+
+Report: [docs/luma-1.1-phase2-report.md](docs/luma-1.1-phase2-report.md).
+
+## Luma 1.1, Phase 3: reports, charts, measurements and habits
+
+- **Progress tab:** this week at a glance, links to the weekly and monthly reports, a weight chart (dots = weigh-ins, line = weekly average, trend per week), body measurements with a waist chart, and today's habits beside the week's averages.
+- **Reports** are calculated on request from your own entries and never stored. Missing values are "not recorded", never 0. Highlights are short, kind sentences (EN/PT) and most link to an Academy lesson.
+- **Habits** (water, sleep, steps) and **body measurements** (waist, hips, neck, chest, thigh, arm; cm or inches) are entered by hand from the Add menu. They live in `health.habit_entries` and `health.body_measurements`, are part of the export, and are deleted with the account.
+- **Free:** weekly reports, this and last month, 30/90-day charts, measurements, habits, protein and fibre. **Premium (`AdvancedReports`):** carbohydrate/fat/energy split, older months, 180/365-day charts, 3/6/12-month comparison and the monthly PDF.
+- **PDF:** generated on the server with [QuestPDF](https://www.questpdf.com) under its free Community licence (`ReportPdf.cs`). That licence only covers organisations under its revenue limit (US$1M a year), so check it before launch.
+
+Report: [docs/luma-1.1-phase3-report.md](docs/luma-1.1-phase3-report.md).
+
+## Luma 1.1, Phase 4: portion guide, food comparison, level-aware Coach
+
+- **Portion guide** (Learn → Practical tools, and the Food tab): hand-size rules of thumb (palm, fist, cupped hand, thumb) with simple drawings, plus 32 common foods with their spoon/ladle/unit weights. The weights come from `HouseholdMeasures`, the same table food logging uses. Everything is labelled approximate and not yet reviewed by a dietitian. Free; sign-in only.
+- **Compare foods:** two foods side by side at 50/100/200 g, with values from the food sources (missing = "no value", never 0). The sentences say which has more of something, never which is better. Free.
+- **Coach:** explains things to fit the person's experience level (Beginner: plain words and portions; Advanced: grams and detail). Levels never change targets or safety rules. It can suggest up to 2 Academy lessons; the server keeps only real lesson ids, and the app shows them as chips. The quota is unchanged.
+
+Report: [docs/luma-1.1-phase4-report.md](docs/luma-1.1-phase4-report.md).
 
 ## Balanced macros (calculation 1.1.0)
 
@@ -112,20 +197,41 @@ targets are unchanged. Details in the assumptions doc, section 9.
 
 | | Free | Premium |
 |---|---|---|
-| AI photo logging | 3 per week (resets Monday 00:00 UTC) | Unlimited |
-| AI Coach | 5 messages per week | Unlimited |
+| AI: Coach, meal descriptions (text), meal photo recognition — and any future AI feature | **2 interactions in total**, for the life of the account, shared by every AI feature | Included, fair use (100 per day, configurable) |
+| Custom macro distribution, advanced reports | 🔒 | ✓ (coming soon) |
 | Ads | Small non-personalised banner on Today and Progress | None |
-| Everything else (food logging, meal descriptions, targets, weekly review, fasting, data export/deletion) | ✓ | ✓ |
+| Everything deterministic: targets and calculations, food search and manual logging, barcode, quick add, meal suggestions (TACO, no AI), weight tracking, weekly progress, dashboard, fasting, data export/deletion | ✓ | ✓ |
 
-- Only successful AI results count toward the allowance. Limits return HTTP 402 `premium_required`; the app explains
-  when it resets and offers Premium.
+- One interaction is one **successfully completed** AI request. AI outages, invalid AI output, server errors and
+  declined requests consume nothing; invalid uploads are rejected before anything is reserved.
+- Every AI call goes through `AiUsageService`, backed by an auditable ledger (`account.ai_interactions`: interaction id,
+  feature, request id, status, plan, timestamps). Quota is reserved under a row lock before the AI is called and
+  committed only on success, so parallel requests can't exceed it. Send an `Idempotency-Key` header: retries replay the
+  result without being charged again.
+- When the free interactions are used, AI endpoints return HTTP 402 `AI_QUOTA_EXCEEDED` with `freeLimit`,
+  `usedInteractions`, `remainingInteractions` and `upgradeAvailable`. The app shows the remaining interactions, a
+  locked state with an upgrade button, and keeps manual logging available. `GET /api/membership` returns `aiUsage` and
+  `entitlements`; `GET /api/membership/ai-usage/history` lists the ledger.
+- Interactions made while Premium don't touch the free pool: when Premium ends, unused free interactions are still
+  there and spent ones stay spent.
+- Abuse protection: per-user rate limits, at most 2 AI requests in flight per account, and a daily cap on free
+  interactions per network across accounts (keyed hash, never the raw IP). Details: `backend/docs/ai-usage/`.
 - Premium is decided **on the server** from RevenueCat webhooks (idempotent by event id, late/older events ignored,
   cancellation keeps access until expiry, `EXPIRATION` ends it, `TRANSFER` moves it). The app only starts purchases.
 - Ads are never personalised (`nonPersonalizedAds`), family-safe (`G` rating), never shown during meal logging or on
   safety screens, and never shown to people whose profile says automated targets aren't appropriate (e.g.
   eating-disorder history). No health data is sent to the ad network.
-- Development: `POST /api/membership/test-activate?days=7` (or the "Activate test Premium" button) simulates Premium.
-  It is enabled only in `appsettings.Development.json`.
+- **Macro styles**: Balanced is free. High Protein, Lower Carb and Higher Carb are Premium, checked on the server
+  (`403 premium_required` when a Free account picks one). A style chosen while Premium stays saved; while the account is
+  Free its targets are calculated as Balanced (with an explanation), and Premium brings the chosen style back.
+- **Test Premium** (`POST /api/membership/test-activate?days=7`, max 31; `days=0` ends it) needs all three: the
+  Development or Testing environment, `Membership:AllowTestActivation` (on in `appsettings.Development.json`), and the
+  account's email in `Membership:TestAccounts`. Everyone else gets 404, and the API refuses to start if the flag is on
+  in any other environment. Add your test account once:
+  `dotnet user-secrets set "Membership:TestAccounts:0" "you@example.com"` (in `backend/src/Luma.Api`).
+- **Ads are off** (`Membership:AdsEnabled=false`) until the app asks EEA/UK users for ad consent (Google UMP / IAB TCF).
+- Behind a load balancer or reverse proxy, list it in `ForwardedHeaders:KnownProxies` (IPs) or
+  `ForwardedHeaders:KnownNetworks` (CIDR) so rate limits and the per-network free AI cap see real client addresses.
 
 ### To go live (needs your accounts)
 
@@ -239,5 +345,10 @@ on a small phone with no overflow, plus the spoken labels and colour contrast.
 
 - Clinical review of `NutritionRules`, `WeeklyReviewRules` and the household measure weights.
 - Production key management (Data Protection keys and JWT key in a vault), refresh tokens, email verification.
-- Privacy policy text, DPA with the AI provider, data-retention schedule, and a DPIA (GDPR Art. 35 — health data).
+- Privacy policy and terms (texts and in-app links), DPA with the AI provider, data-retention schedule, and a DPIA
+  (GDPR Art. 35 — health data). Bump `ConsentPolicies.CurrentPolicyVersion` when the policy changes: everyone is asked
+  to consent again.
+- EEA/UK ad consent (UMP) before turning `Membership:AdsEnabled` on.
+- A production API URL (`https://`) for `APP_ENV=production` builds, and the Android upload key.
+- Full audit and remaining items: `docs/apk-audit-2026-11-12.md`.
 - Push reminders, offline support, app icons/branding, store builds.

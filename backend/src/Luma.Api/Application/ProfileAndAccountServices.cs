@@ -46,6 +46,9 @@ public sealed record ResetPasswordRequest(
 
 public sealed record AuthResponse(string AccessToken, DateTimeOffset ExpiresAt, Guid UserId);
 
+/// <summary>Deleting the account asks for the password again, so a stolen or forgotten-open session can't erase it.</summary>
+public sealed record DeleteAccountRequest([Required, StringLength(200)] string Password);
+
 public sealed class AuthService(
     LumaDbContext db, IOptions<AuthOptions> options, IOptions<EmailOptions> email, IEmailSender mailer, IAuditLog audit,
     ILogger<AuthService> log, TimeProvider clock)
@@ -126,6 +129,14 @@ public sealed class AuthService(
         return Issue(account);
     }
 
+    /// <summary>Confirms the signed-in person knows the password (403, not 401, so the app doesn't sign out on a typo).</summary>
+    public async Task VerifyPasswordAsync(Guid userId, string password, CancellationToken ct)
+    {
+        var account = await db.Accounts.SingleAsync(a => a.Id == userId, ct);
+        if (Hasher.VerifyHashedPassword(account, account.PasswordHash, password) == PasswordVerificationResult.Failed)
+            throw new ApiException(403, "password_incorrect");
+    }
+
     public static string HashToken(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token))).ToLowerInvariant();
 
     private EmailMessage ResetEmail(UserAccount account, string token, int minutes)
@@ -202,7 +213,8 @@ public sealed class ConsentAppService(LumaDbContext db, IAuditLog audit)
         return Enum.GetValues<ConsentType>().Select(t =>
         {
             var latest = all.Where(c => c.Type == t).OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id).FirstOrDefault();
-            return new ConsentState(t, latest?.Granted == true, latest?.PolicyVersion, latest?.CreatedAt);
+            // Consent given to an older privacy policy no longer counts: the app asks again.
+            return new ConsentState(t, latest?.Granted == true && latest.PolicyVersion == ConsentPolicies.CurrentPolicyVersion, latest?.PolicyVersion, latest?.CreatedAt);
         }).ToList();
     }
 
@@ -231,7 +243,15 @@ public sealed record ProfileRequest
     [MaxLength(30)] public List<string> Allergies { get; init; } = [];
     public bool SafetyQuestionnaireCompleted { get; init; }
     public List<SafetyFlag> SafetyFlags { get; init; } = [];
+
+    /// <summary>Null keeps the current level. Presentation only.</summary>
+    public ExperienceLevel? ExperienceLevel { get; init; }
+
+    /// <summary>Null keeps the current name; an empty string removes it.</summary>
+    [StringLength(50)] public string? FirstName { get; init; }
 }
+
+public sealed record ExperienceLevelRequest([Required] ExperienceLevel? ExperienceLevel);
 
 public sealed record ProfileResponse(
     DateOnly? DateOfBirth, MeasurementSystem MeasurementSystem, double? HeightCm, double? CurrentWeightKg, double? TargetWeightKg,
@@ -239,11 +259,12 @@ public sealed record ProfileResponse(
     PhysiologicalCalculationProfile? PhysiologicalCalculationProfile, ActivityLevel? ActivityLevel, PrimaryGoal? PrimaryGoal,
     MacroPreference MacroPreference, DietaryPattern DietaryPattern, IReadOnlyList<string> DietaryPreferences, IReadOnlyList<string> Allergies,
     bool SafetyQuestionnaireCompleted, IReadOnlyList<SafetyFlag> SafetyFlags,
-    double? ReferenceWeightKg = null, double? ReferenceWeightLb = null, ExerciseType? ExerciseType = null, int? ExerciseSessionsPerWeek = null);
+    double? ReferenceWeightKg = null, double? ReferenceWeightLb = null, ExerciseType? ExerciseType = null, int? ExerciseSessionsPerWeek = null,
+    ExperienceLevel ExperienceLevel = ExperienceLevel.Intermediate, string? FirstName = null);
 
 public sealed record ProfileUpdateResponse(ProfileResponse Profile, TargetResponse Target);
 
-public sealed class ProfileService(LumaDbContext db, NutritionTargetService targets, FastingService fasting, IAuditLog audit)
+public sealed class ProfileService(LumaDbContext db, NutritionTargetService targets, FastingService fasting, MembershipService membership, IAuditLog audit)
 {
     public async Task<ProfileResponse?> GetAsync(Guid userId, CancellationToken ct)
     {
@@ -262,6 +283,15 @@ public sealed class ProfileService(LumaDbContext db, NutritionTargetService targ
         account.MeasurementSystem = r.Measurements.System;
 
         var p = await db.Profiles.Include(x => x.DietaryPreferences).Include(x => x.Allergies).SingleOrDefaultAsync(x => x.UserId == userId, ct);
+
+        // Choosing a Premium strategy needs Premium. A strategy chosen earlier stays saved (so editing other fields
+        // still works); while the plan is Free it is calculated as Balanced.
+        if (NutritionTargetService.IsPremiumStrategy(r.MacroPreference) && r.MacroPreference != p?.MacroPreference
+            && await membership.PlanAsync(userId, ct) != Luma.Nutrition.Membership.MembershipPlan.Premium)
+        {
+            throw new ApiException(403, "premium_required", "High Protein, Lower Carb and Higher Carb are part of Luma Premium.");
+        }
+
         if (p is null)
         {
             p = new UserProfile { UserId = userId };
@@ -282,6 +312,8 @@ public sealed class ProfileService(LumaDbContext db, NutritionTargetService targ
         p.DietaryPattern = r.DietaryPattern;
         p.SafetyQuestionnaireCompleted = r.SafetyQuestionnaireCompleted;
         p.SafetyFlags = r.SafetyFlags.Distinct().ToList();
+        if (r.ExperienceLevel is { } level) p.ExperienceLevel = level;
+        if (r.FirstName is { } name) p.FirstName = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
 
         var prefs = Normalize(r.DietaryPreferences);
         p.DietaryPreferences.RemoveAll(d => !prefs.Contains(d.Code));
@@ -313,7 +345,19 @@ public sealed class ProfileService(LumaDbContext db, NutritionTargetService targ
             p.DietaryPreferences.Select(d => d.Code).ToList(), p.Allergies.Select(a => a.Allergen).ToList(),
             p.SafetyQuestionnaireCompleted, p.SafetyFlags,
             p.ReferenceWeightKg, p.ReferenceWeightKg is { } rw ? Math.Round(UnitConversion.KgToPounds(rw), 1) : null,
-            p.ExerciseType, p.ExerciseSessionsPerWeek);
+            p.ExerciseType, p.ExerciseSessionsPerWeek, p.ExperienceLevel, p.FirstName);
+    }
+
+    /// <summary>Changes only how the app explains things (Settings). Targets are not recalculated: they don't depend on it.</summary>
+    public async Task<ProfileResponse> SetExperienceLevelAsync(Guid userId, ExperienceLevel level, CancellationToken ct)
+    {
+        var p = await db.Profiles.Include(x => x.DietaryPreferences).Include(x => x.Allergies).SingleOrDefaultAsync(x => x.UserId == userId, ct)
+                ?? throw new ApiException(404, "profile_not_found");
+        p.ExperienceLevel = level;
+        audit.Record(userId, "profile.experience_level_changed", nameof(UserProfile), p.Id);
+        await db.SaveChangesAsync(ct);
+        var system = await db.Accounts.Where(a => a.Id == userId).Select(a => a.MeasurementSystem).SingleAsync(ct);
+        return ToResponse(p, system);
     }
 }
 
@@ -388,7 +432,14 @@ public sealed class PrivacyService(LumaDbContext db, Luma.Infrastructure.Photos.
             weeklyReviews = await db.WeeklyReviews.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct),
             userFoods = await db.Foods.AsNoTracking().Include(f => f.Nutrients).Where(f => f.CreatedByUserId == userId).ToListAsync(ct),
             membership = await db.Memberships.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == userId, ct),
-            aiUsage = await db.AiUsage.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct),
+            aiInteractions = await db.AiInteractions.AsNoTracking().Where(x => x.UserId == userId).OrderBy(x => x.CreatedAt).ThenBy(x => x.Id)
+                .Select(x => new { x.Id, x.Feature, x.RequestId, x.Status, x.Plan, x.FailureCode, x.Attempts, x.CreatedAt, x.CompletedAt }).ToListAsync(ct),
+            lessonProgress = await db.LessonProgress.AsNoTracking().Where(x => x.UserId == userId).OrderBy(x => x.CompletedAt)
+                .Select(x => new { x.LessonId, x.CompletedAt, x.BestScore, x.LastScore, x.QuizTotal, x.Attempts }).ToListAsync(ct),
+            bodyMeasurements = await db.BodyMeasurements.AsNoTracking().Where(x => x.UserId == userId).OrderBy(x => x.Date)
+                .Select(x => new { x.Date, x.WaistCm, x.HipsCm, x.NeckCm, x.ChestCm, x.ThighCm, x.ArmCm }).ToListAsync(ct),
+            habitEntries = await db.HabitEntries.AsNoTracking().Where(x => x.UserId == userId).OrderBy(x => x.Date)
+                .Select(x => new { x.Date, x.WaterMl, x.SleepMinutes, x.Steps }).ToListAsync(ct),
             fastingPlan = await db.FastingPlans.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == userId, ct),
             fastingSessions = await db.FastingSessions.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct),
             mealPhotos = await db.MealPhotos.AsNoTracking().Where(x => x.UserId == userId)

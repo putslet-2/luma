@@ -67,6 +67,14 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<!-- AdMob app ID. Google's official TEST ID; replace with your own before release. -->
+	<!-- Lets debug builds reach a development API on the local network over plain HTTP; public hosts still need HTTPS. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Luma connects to a development server on your local network while it is being tested.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Luma uses the camera to take photos of your meals and to scan food barcodes. Photos are only used to suggest foods for you to confirm.</string>
 	<key>NSMicrophoneUsageDescription</key>

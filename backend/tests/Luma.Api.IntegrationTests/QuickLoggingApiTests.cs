@@ -188,7 +188,7 @@ public class QuickLoggingApiTests(LumaApiFactory api)
         Assert.Equal("Afternoon treat", export.GetProperty("favouriteMeals")[0].GetProperty("name").GetString());
         var userId = export.GetProperty("account").GetProperty("id").GetGuid();
 
-        (await c.DeleteAsync("/api/me")).EnsureSuccessStatusCode();
+        (await DeleteAccountAsync(c)).EnsureSuccessStatusCode();
         await using var db = api.CreateDbContext();
         Assert.False(db.FavouriteMeals.Any(f => f.UserId == userId));
     }

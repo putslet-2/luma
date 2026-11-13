@@ -1,5 +1,6 @@
 using Luma.Infrastructure.Data;
 using Luma.Nutrition;
+using Luma.Nutrition.Membership;
 using Microsoft.EntityFrameworkCore;
 
 namespace Luma.Api.Application;
@@ -36,8 +37,16 @@ public sealed record CalculationHistoryItem(
 /// Orchestrates profile -> engine -> persistence. The engine is the only place targets are calculated;
 /// this service never alters its numbers.
 /// </summary>
-public sealed class NutritionTargetService(LumaDbContext db, INutritionCalculationService engine, IAuditLog audit, TimeProvider clock)
+public sealed class NutritionTargetService(
+    LumaDbContext db, INutritionCalculationService engine, IAuditLog audit, TimeProvider clock, MembershipService membership)
 {
+    /// <summary>Balanced is free; every other macro strategy (High Protein, Lower Carb, Higher Carb) is Premium.</summary>
+    public static bool IsPremiumStrategy(MacroPreference preference) => preference != MacroPreference.Balanced;
+
+    /// <summary>The strategy the engine uses: the chosen one, or Balanced while a Premium strategy isn't included in the plan.</summary>
+    public async Task<MacroPreference> EffectiveStrategyAsync(Guid userId, MacroPreference chosen, CancellationToken ct) =>
+        IsPremiumStrategy(chosen) && await membership.PlanAsync(userId, ct) != MembershipPlan.Premium ? MacroPreference.Balanced : chosen;
+
     public static NutritionProfile ToEngineProfile(UserProfile p) => new()
     {
         DateOfBirth = p.DateOfBirth,
@@ -62,7 +71,9 @@ public sealed class NutritionTargetService(LumaDbContext db, INutritionCalculati
                       ?? throw new ApiException(404, "profile_not_found");
         var adjustment = await db.Targets.Where(t => t.UserId == userId && t.IsCurrent)
             .Select(t => (int?)t.AcceptedReviewAdjustmentKcal).SingleOrDefaultAsync(ct) ?? 0;
-        return new NutritionCalculationRequest { Profile = ToEngineProfile(profile), AcceptedReviewAdjustmentKcal = adjustment };
+        // The stored choice is kept (Premium brings it back); the calculation uses what the plan includes.
+        var engineProfile = ToEngineProfile(profile) with { MacroPreference = await EffectiveStrategyAsync(userId, profile.MacroPreference, ct) };
+        return new NutritionCalculationRequest { Profile = engineProfile, AcceptedReviewAdjustmentKcal = adjustment };
     }
 
     /// <summary>
@@ -76,6 +87,11 @@ public sealed class NutritionTargetService(LumaDbContext db, INutritionCalculati
         var request = await CurrentRequestAsync(userId, ct);
         if (overrideAdjustment is { } adj) request = request with { AcceptedReviewAdjustmentKcal = adj };
         var result = engine.Calculate(request);
+        var chosen = await db.Profiles.Where(p => p.UserId == userId).Select(p => p.MacroPreference).SingleAsync(ct);
+        if (chosen != request.Profile.MacroPreference && result.Macros is not null)
+        {
+            result = result with { Explanation = [new ExplanationItem("macro_strategy_requires_premium", ("preference", chosen.ToString())), .. result.Explanation] };
+        }
 
         var history = new NutritionCalculationHistory
         {
@@ -144,6 +160,18 @@ public sealed class NutritionTargetService(LumaDbContext db, INutritionCalculati
         if (target is null) return null;
         var history = await db.CalculationHistory.AsNoTracking().SingleAsync(h => h.Id == target.CalculationId, ct);
         var result = Json.Deserialize<NutritionCalculationResult>(history.ResultJson);
+
+        // Premium ended (or started) since this was calculated: recalculate so the strategy matches the plan.
+        if (result.Macros is { } macros)
+        {
+            var chosen = await db.Profiles.Where(p => p.UserId == userId).Select(p => (MacroPreference?)p.MacroPreference).SingleOrDefaultAsync(ct);
+            if (chosen is { } c && await EffectiveStrategyAsync(userId, c, ct) != macros.Strategy)
+            {
+                var (fresh, freshResult) = await RecalculateAsync(userId, CalculationTrigger.MembershipChanged, null, ct);
+                return ToResponse(fresh, freshResult, language);
+            }
+        }
+
         return ToResponse(target, result, language);
     }
 

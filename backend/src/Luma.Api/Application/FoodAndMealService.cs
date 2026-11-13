@@ -367,6 +367,32 @@ public sealed class MealService(LumaDbContext db, FoodService foods, IPhotoStore
     private async Task<SaveMealResponse> SaveItemsAsync(Guid userId, DateOnly date, MealType type, IReadOnlyList<MealItem> items, string? idempotencyKey,
         string auditAction, MealPhoto? photo, CancellationToken ct)
     {
+        try
+        {
+            return await SaveItemsOnceAsync(userId, date, type, items, idempotencyKey, auditAction, photo, ct);
+        }
+        catch (DbUpdateException)
+        {
+            // Nothing from this attempt was saved. Either a request with the same key won (replay its result), or another
+            // save created this meal at the same moment (e.g. two devices adding to an empty breakfast): add to that meal.
+            db.ChangeTracker.Clear();
+            if (idempotencyKey is { } key && await ReplayAsync(userId, key, ct) is { } replay) return replay;
+            var reloadedPhoto = photo is null ? null : await db.MealPhotos.SingleAsync(p => p.Id == photo.Id && p.UserId == userId, ct);
+            try
+            {
+                return await SaveItemsOnceAsync(userId, date, type, items, idempotencyKey, auditAction, reloadedPhoto, ct);
+            }
+            catch (DbUpdateException) when (idempotencyKey is { } k2)
+            {
+                db.ChangeTracker.Clear();
+                return await ReplayAsync(userId, k2, ct) ?? throw new ApiException(409, "duplicate_submission");
+            }
+        }
+    }
+
+    private async Task<SaveMealResponse> SaveItemsOnceAsync(Guid userId, DateOnly date, MealType type, IReadOnlyList<MealItem> items, string? idempotencyKey,
+        string auditAction, MealPhoto? photo, CancellationToken ct)
+    {
         var meal = await db.Meals.Include(m => m.Items).SingleOrDefaultAsync(m => m.UserId == userId && m.Date == date && m.Type == type, ct);
         if (meal is null)
         {
@@ -394,17 +420,7 @@ public sealed class MealService(LumaDbContext db, FoodService foods, IPhotoStore
         }
 
         audit.Record(userId, auditAction, nameof(Meal), meal.Id);
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException) when (idempotencyKey is { } k2)
-        {
-            // A concurrent request with the same key won the race; nothing from this attempt was saved.
-            db.ChangeTracker.Clear();
-            return await ReplayAsync(userId, k2, ct) ?? throw new ApiException(409, "duplicate_submission");
-        }
-
+        await db.SaveChangesAsync(ct);
         return response;
     }
 
@@ -447,8 +463,12 @@ public sealed class MealService(LumaDbContext db, FoodService foods, IPhotoStore
                 var factor = newBase / item.Grams;
                 Apply(item, new PortionNutrients(item.Calories * factor, item.ProteinGrams * factor, item.CarbohydrateGrams * factor,
                     item.FatGrams * factor, item.FibreGrams * factor));
+                var oldGrams = item.Grams;
                 item.Grams = Math.Round(newBase, 2);
-                item.Quantity = r.Quantity ?? item.Grams;
+                // Keep the quantity in the item's own unit: "2 portions" edited to 300 g becomes 3 portions, not "300 portions".
+                item.Quantity = r.Quantity ?? (item.QuantityUnit is QuantityUnit.Gram or QuantityUnit.Millilitre || oldGrams <= 0
+                    ? item.Grams
+                    : Math.Round(item.Quantity * item.Grams / oldGrams, 2));
             }
 
             item.PortionIsEstimate = false;

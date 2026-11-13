@@ -1,0 +1,435 @@
+{
+  "id": "tracking",
+  "order": 4,
+  "icon": "edit_note",
+  "title": {
+    "en": "Tracking well",
+    "pt-BR": "Registrando bem"
+  },
+  "summary": {
+    "en": "Logging food, labels, photos, missed days and weighing.",
+    "pt-BR": "Registro de comida, rótulos, fotos, dias sem registro e pesagem."
+  },
+  "lessons": [
+    {
+      "id": "tracking-how",
+      "minutes": 3,
+      "title": {
+        "en": "How to log food without stress",
+        "pt-BR": "Como registrar sem estresse"
+      },
+      "summary": {
+        "en": "Roughly right is good enough.",
+        "pt-BR": "Mais ou menos certo já é bom o suficiente."
+      },
+      "body": {
+        "en": [
+          "Log as you go: right after eating is easier than remembering at night. A photo, a barcode or a recent food takes seconds.",
+          "Household measures like spoons, cups and ladles are fine. Favourites and repeat meals make regular breakfasts and lunches quick.",
+          "Missed a meal or a day? Just carry on. An incomplete diary is still useful, and Luma never treats a missing day as a failure."
+        ],
+        "pt-BR": [
+          "Registre na hora: logo depois de comer é mais fácil do que lembrar à noite. Uma foto, um código de barras ou um alimento recente leva segundos.",
+          "Medidas caseiras como colheres, xícaras e conchas servem. Favoritos e repetir refeições deixam cafés da manhã e almoços de sempre rápidos.",
+          "Esqueceu uma refeição ou um dia? Siga em frente. Um diário incompleto ainda é útil, e a Luma nunca trata um dia sem registro como fracasso."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "Log right after eating.",
+          "Use favourites and recent foods.",
+          "An incomplete diary is still useful."
+        ],
+        "pt-BR": [
+          "Registre logo depois de comer.",
+          "Use favoritos e alimentos recentes.",
+          "Um diário incompleto ainda é útil."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "When is logging easiest?",
+            "pt-BR": "Quando é mais fácil registrar?"
+          },
+          "options": {
+            "en": [
+              "Right after eating",
+              "At the end of the week",
+              "Only when you remember"
+            ],
+            "pt-BR": [
+              "Logo depois de comer",
+              "No fim da semana",
+              "Só quando lembrar"
+            ]
+          },
+          "answer": 0,
+          "explanation": {
+            "en": "Memory fades quickly; logging soon after is faster and more accurate.",
+            "pt-BR": "A memória falha rápido; registrar logo depois é mais rápido e preciso."
+          }
+        },
+        {
+          "question": {
+            "en": "You forgot to log yesterday. What now?",
+            "pt-BR": "Você esqueceu de registrar ontem. E agora?"
+          },
+          "options": {
+            "en": [
+              "Give up for the week",
+              "Start again today",
+              "Eat less today to make up"
+            ],
+            "pt-BR": [
+              "Desistir na semana",
+              "Recomeçar hoje",
+              "Comer menos hoje para compensar"
+            ]
+          },
+          "answer": 1,
+          "explanation": {
+            "en": "Just carry on. One missing day doesn't spoil the rest.",
+            "pt-BR": "Só siga em frente. Um dia sem registro não estraga o resto."
+          }
+        }
+      ]
+    },
+    {
+      "id": "tracking-labels",
+      "minutes": 4,
+      "title": {
+        "en": "Reading a food label",
+        "pt-BR": "Lendo um rótulo"
+      },
+      "summary": {
+        "en": "Portion size, energy and the front-of-pack warnings.",
+        "pt-BR": "Porção, energia e os alertas na frente da embalagem."
+      },
+      "body": {
+        "en": [
+          "Start with the portion size the label uses and compare it with what you actually eat. A pack may contain several portions.",
+          "Then look at energy (kcal), protein, carbohydrates, fat and fibre. Values per 100 g make it easy to compare two products.",
+          "In Brazil, a magnifying-glass symbol on the front warns when a product is high in added sugar, saturated fat or sodium. It's a quick way to compare similar items."
+        ],
+        "pt-BR": [
+          "Comece pelo tamanho da porção usada no rótulo e compare com o que você realmente come. Uma embalagem pode ter várias porções.",
+          "Depois veja energia (kcal), proteínas, carboidratos, gorduras e fibras. Os valores por 100 g facilitam comparar dois produtos.",
+          "No Brasil, o símbolo da lupa na frente avisa quando um produto tem muito açúcar adicionado, gordura saturada ou sódio. É um jeito rápido de comparar itens parecidos."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "Check the portion size first.",
+          "Use values per 100 g to compare products.",
+          "The magnifying glass warns of high sugar, saturated fat or sodium."
+        ],
+        "pt-BR": [
+          "Confira primeiro o tamanho da porção.",
+          "Use os valores por 100 g para comparar produtos.",
+          "A lupa avisa sobre muito açúcar, gordura saturada ou sódio."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "What should you check first on a label?",
+            "pt-BR": "O que conferir primeiro no rótulo?"
+          },
+          "options": {
+            "en": [
+              "The colour of the pack",
+              "The brand",
+              "The portion size"
+            ],
+            "pt-BR": [
+              "A cor da embalagem",
+              "A marca",
+              "O tamanho da porção"
+            ]
+          },
+          "answer": 2,
+          "explanation": {
+            "en": "All the numbers refer to that portion, which may differ from what you eat.",
+            "pt-BR": "Todos os números se referem a essa porção, que pode ser diferente do que você come."
+          }
+        },
+        {
+          "question": {
+            "en": "What does the magnifying-glass symbol mean?",
+            "pt-BR": "O que significa o símbolo da lupa?"
+          },
+          "options": {
+            "en": [
+              "High in added sugar, saturated fat or sodium",
+              "The product is organic",
+              "The product is low in calories"
+            ],
+            "pt-BR": [
+              "Muito açúcar adicionado, gordura saturada ou sódio",
+              "O produto é orgânico",
+              "O produto tem poucas calorias"
+            ]
+          },
+          "answer": 0,
+          "explanation": {
+            "en": "It's a front-of-pack warning used in Brazil.",
+            "pt-BR": "É um alerta na frente da embalagem usado no Brasil."
+          }
+        }
+      ]
+    },
+    {
+      "id": "tracking-photos",
+      "minutes": 3,
+      "title": {
+        "en": "Photo and AI estimates",
+        "pt-BR": "Estimativas por foto e IA"
+      },
+      "summary": {
+        "en": "Fast, useful, and always approximate.",
+        "pt-BR": "Rápidas, úteis e sempre aproximadas."
+      },
+      "body": {
+        "en": [
+          "A photo can't show everything: oil used in cooking, sauces, what's under the rice, or the exact amount. That is why photo estimates are approximate.",
+          "Luma's photo and text logging suggests foods and portions; you check and correct them before anything is saved. Adjusting the amount or the cooking method makes the estimate better.",
+          "Use photos for speed, especially for mixed dishes. For packaged food, the barcode is usually more accurate."
+        ],
+        "pt-BR": [
+          "Uma foto não mostra tudo: óleo usado no preparo, molhos, o que está embaixo do arroz ou a quantidade exata. Por isso as estimativas por foto são aproximadas.",
+          "O registro por foto e por texto da Luma sugere alimentos e porções; você confere e corrige antes de salvar. Ajustar a quantidade ou o modo de preparo melhora a estimativa.",
+          "Use fotos para ganhar tempo, principalmente em pratos mistos. Para alimentos embalados, o código de barras costuma ser mais preciso."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "Photos can't see hidden oil or exact amounts.",
+          "Always check and correct before saving.",
+          "Barcodes are better for packaged foods."
+        ],
+        "pt-BR": [
+          "Fotos não veem óleo escondido nem quantidades exatas.",
+          "Sempre confira e corrija antes de salvar.",
+          "Código de barras é melhor para embalados."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "Why are photo estimates approximate?",
+            "pt-BR": "Por que estimativas por foto são aproximadas?"
+          },
+          "options": {
+            "en": [
+              "The camera is low quality",
+              "Oil, sauces and amounts are hard to see",
+              "AI doesn't know any foods"
+            ],
+            "pt-BR": [
+              "A câmera é ruim",
+              "Óleo, molhos e quantidades são difíceis de ver",
+              "A IA não conhece alimentos"
+            ]
+          },
+          "answer": 1,
+          "explanation": {
+            "en": "Some things simply aren't visible in a photo.",
+            "pt-BR": "Algumas coisas simplesmente não aparecem na foto."
+          }
+        },
+        {
+          "question": {
+            "en": "For a packaged yoghurt, the most accurate way to log is…",
+            "pt-BR": "Para um iogurte embalado, o jeito mais preciso de registrar é…"
+          },
+          "options": {
+            "en": [
+              "a photo",
+              "guessing",
+              "scanning the barcode"
+            ],
+            "pt-BR": [
+              "uma foto",
+              "chutar",
+              "ler o código de barras"
+            ]
+          },
+          "answer": 2,
+          "explanation": {
+            "en": "The barcode finds the product's own label values.",
+            "pt-BR": "O código de barras encontra os valores do rótulo do próprio produto."
+          }
+        }
+      ]
+    },
+    {
+      "id": "tracking-gaps",
+      "minutes": 2,
+      "title": {
+        "en": "Missed a day?",
+        "pt-BR": "Ficou um dia sem registrar?"
+      },
+      "summary": {
+        "en": "Why gaps are fine, and how to restart.",
+        "pt-BR": "Por que lacunas não têm problema, e como recomeçar."
+      },
+      "body": {
+        "en": [
+          "Everyone has days without logging: travel, illness, busy weeks. It doesn't mean you've failed.",
+          "Luma's weekly review knows when days are missing and doesn't draw conclusions from too little data, so gaps don't lead to wrong advice.",
+          "To restart, log just one meal today. Small steps are easier than trying to log everything perfectly at once."
+        ],
+        "pt-BR": [
+          "Todo mundo tem dias sem registro: viagem, doença, semanas corridas. Isso não quer dizer que você falhou.",
+          "A revisão semanal da Luma sabe quando faltam dias e não tira conclusões com poucos dados, então as lacunas não geram conselhos errados.",
+          "Para recomeçar, registre só uma refeição hoje. Passos pequenos são mais fáceis do que tentar registrar tudo perfeito de uma vez."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "Gaps are normal.",
+          "Luma won't judge from too little data.",
+          "Restart with one meal."
+        ],
+        "pt-BR": [
+          "Lacunas são normais.",
+          "A Luma não julga com poucos dados.",
+          "Recomece com uma refeição."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "What does Luma do with weeks that have missing days?",
+            "pt-BR": "O que a Luma faz com semanas que têm dias sem registro?"
+          },
+          "options": {
+            "en": [
+              "Avoids conclusions from too little data",
+              "Treats them as failures",
+              "Deletes them"
+            ],
+            "pt-BR": [
+              "Evita conclusões com poucos dados",
+              "Trata como fracasso",
+              "Apaga"
+            ]
+          },
+          "answer": 0,
+          "explanation": {
+            "en": "The weekly review checks how complete your diary is before suggesting anything.",
+            "pt-BR": "A revisão semanal confere o quanto o diário está completo antes de sugerir algo."
+          }
+        },
+        {
+          "question": {
+            "en": "The easiest way to restart is…",
+            "pt-BR": "O jeito mais fácil de recomeçar é…"
+          },
+          "options": {
+            "en": [
+              "log the whole missed week",
+              "log one meal today",
+              "wait for Monday"
+            ],
+            "pt-BR": [
+              "registrar a semana toda que passou",
+              "registrar uma refeição hoje",
+              "esperar a segunda-feira"
+            ]
+          },
+          "answer": 1,
+          "explanation": {
+            "en": "One small step today beats a perfect plan for later.",
+            "pt-BR": "Um passo pequeno hoje vale mais que um plano perfeito para depois."
+          }
+        }
+      ]
+    },
+    {
+      "id": "tracking-weighing",
+      "minutes": 3,
+      "title": {
+        "en": "How to weigh yourself",
+        "pt-BR": "Como se pesar"
+      },
+      "summary": {
+        "en": "Same conditions, once a week is enough.",
+        "pt-BR": "Mesmas condições, uma vez por semana basta."
+      },
+      "body": {
+        "en": [
+          "Weigh yourself in similar conditions: same scale, same time of day (ideally in the morning, after the bathroom and before eating) and similar clothes.",
+          "Once a week is enough to see your trend. Weighing more often is fine if it doesn't stress you, but don't read meaning into a single number.",
+          "If weighing makes you anxious, you can weigh less often or focus on other signs of progress, like how your clothes fit or your energy."
+        ],
+        "pt-BR": [
+          "Pese-se em condições parecidas: mesma balança, mesmo horário (de preferência de manhã, depois de ir ao banheiro e antes de comer) e roupas parecidas.",
+          "Uma vez por semana basta para ver a tendência. Pesar mais vezes não tem problema se não te estressar, mas não tire conclusões de um único número.",
+          "Se a pesagem te deixa ansioso, você pode se pesar menos ou focar em outros sinais de progresso, como o caimento das roupas ou a disposição."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "Same scale, time and clothes.",
+          "Once a week shows the trend.",
+          "Other signs of progress count too."
+        ],
+        "pt-BR": [
+          "Mesma balança, horário e roupas.",
+          "Uma vez por semana mostra a tendência.",
+          "Outros sinais de progresso também contam."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "The best time to weigh yourself is…",
+            "pt-BR": "O melhor horário para se pesar é…"
+          },
+          "options": {
+            "en": [
+              "right after dinner",
+              "after exercise",
+              "in the morning, before eating"
+            ],
+            "pt-BR": [
+              "logo depois do jantar",
+              "depois do exercício",
+              "de manhã, antes de comer"
+            ]
+          },
+          "answer": 2,
+          "explanation": {
+            "en": "Morning weigh-ins are the most comparable from week to week.",
+            "pt-BR": "Pesagens de manhã são as mais comparáveis de uma semana para outra."
+          }
+        },
+        {
+          "question": {
+            "en": "How often do you need to weigh yourself to see the trend?",
+            "pt-BR": "Com que frequência você precisa se pesar para ver a tendência?"
+          },
+          "options": {
+            "en": [
+              "About once a week",
+              "Several times a day",
+              "Never"
+            ],
+            "pt-BR": [
+              "Mais ou menos uma vez por semana",
+              "Várias vezes ao dia",
+              "Nunca"
+            ]
+          },
+          "answer": 0,
+          "explanation": {
+            "en": "Weekly weigh-ins are enough for Luma's weekly trend.",
+            "pt-BR": "Pesagens semanais bastam para a tendência semanal da Luma."
+          }
+        }
+      ]
+    }
+  ]
+}

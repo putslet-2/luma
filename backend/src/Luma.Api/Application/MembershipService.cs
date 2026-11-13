@@ -23,70 +23,84 @@ public sealed class RevenueCatOptions
 
 public sealed class MembershipOptions
 {
-    /// <summary>Development only: allows POST /api/membership/test-activate to simulate Premium.</summary>
+    /// <summary>
+    /// Development/Testing only: allows POST /api/membership/test-activate to simulate Premium. The API refuses to start
+    /// with this on in any other environment.
+    /// </summary>
     public bool AllowTestActivation { get; set; }
+
+    /// <summary>
+    /// Emails of the accounts that may use test activation (set with dotnet user-secrets). Nobody else can, even in
+    /// Development. Empty = nobody.
+    /// </summary>
+    public List<string> TestAccounts { get; set; } = [];
+
+    /// <summary>
+    /// Show the Free plan's (non-personalised) banner ads. Off until the app asks EEA/UK users for ad consent (Google
+    /// UMP / IAB TCF); turn on only after that ships.
+    /// </summary>
+    public bool AdsEnabled { get; set; }
 }
+
+/// <summary>What the account may use right now. Decided on the server; the app only displays it.</summary>
+/// <param name="Ai">A new AI request would be accepted by the quota.</param>
+/// <param name="CustomMacroDistribution">Premium only.</param>
+/// <param name="AdvancedReports">Premium only.</param>
+public sealed record Entitlements(bool Ai, bool CustomMacroDistribution, bool AdvancedReports);
 
 public sealed record MembershipOverview(
     MembershipPlan Plan,
     DateTimeOffset? ExpiresAt,
     string? Store,
     string? Source,
-    IReadOnlyList<FeatureAllowance> Allowances,
-    bool ShowAds);
+    AiQuota AiUsage,
+    Entitlements Entitlements,
+    bool ShowAds,
+    bool TestActivationAvailable = false);
 
 public sealed class MembershipService(
-    LumaDbContext db, MembershipRules rules, IOptions<RevenueCatOptions> revenueCat, IOptions<MembershipOptions> options,
-    IAuditLog audit, TimeProvider clock, ILogger<MembershipService> log)
+    LumaDbContext db, IOptions<RevenueCatOptions> revenueCat, IOptions<MembershipOptions> options,
+    IAuditLog audit, TimeProvider clock, ILogger<MembershipService> log, IHostEnvironment environment)
 {
     private DateTimeOffset Now => clock.GetUtcNow();
+
+    /// <summary>The only environments where test activation may ever be switched on.</summary>
+    public static bool IsTestActivationEnvironment(IHostEnvironment env) => env.IsDevelopment() || env.IsEnvironment("Testing");
+
+    /// <summary>Test activation needs all three: a Development/Testing server, the flag, and an allowlisted account.</summary>
+    public async Task<bool> CanTestActivateAsync(Guid userId, CancellationToken ct)
+    {
+        var o = options.Value;
+        if (!o.AllowTestActivation || !IsTestActivationEnvironment(environment) || o.TestAccounts.Count == 0) return false;
+        var email = await db.Accounts.Where(a => a.Id == userId).Select(a => a.Email).SingleOrDefaultAsync(ct);
+        return email is not null && o.TestAccounts.Any(t => string.Equals(t.Trim(), email, StringComparison.OrdinalIgnoreCase));
+    }
 
     public async Task<MembershipPlan> PlanAsync(Guid userId, CancellationToken ct) =>
         await db.Memberships.AnyAsync(m => m.UserId == userId && m.ExpiresAt != null && m.ExpiresAt > Now, ct)
             ? MembershipPlan.Premium
             : MembershipPlan.Free;
 
-    public async Task<FeatureAllowance> AllowanceAsync(Guid userId, MeteredFeature feature, CancellationToken ct)
-    {
-        var week = UsageWeek.Start(Now);
-        var used = await db.AiUsage.Where(u => u.UserId == userId && u.Feature == feature && u.WeekStart == week).Select(u => u.Count).SingleOrDefaultAsync(ct);
-        return Allowances.For(feature, await PlanAsync(userId, ct), used, rules, Now);
-    }
-
-    /// <summary>Throws 402 when a free member has used this week's allowance.</summary>
-    public async Task EnsureAllowedAsync(Guid userId, MeteredFeature feature, CancellationToken ct)
-    {
-        if (!Allowances.CanUse(await AllowanceAsync(userId, feature, ct))) throw new ApiException(402, "premium_required");
-    }
-
-    /// <summary>Counts one successful use. Atomic, so parallel requests can't undercount.</summary>
-    public Task RecordUseAsync(Guid userId, MeteredFeature feature, CancellationToken ct)
-    {
-        var week = UsageWeek.Start(Now);
-        return db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO account.ai_usage ("UserId", "Feature", "WeekStart", "Count") VALUES ({userId}, {feature.ToString()}, {week}, 1)
-            ON CONFLICT ("UserId", "Feature", "WeekStart") DO UPDATE SET "Count" = account.ai_usage."Count" + 1
-            """, ct);
-    }
-
-    public async Task<MembershipOverview> OverviewAsync(Guid userId, CancellationToken ct)
+    public async Task<MembershipOverview> OverviewAsync(Guid userId, AiQuota aiUsage, CancellationToken ct)
     {
         var membership = await db.Memberships.AsNoTracking().SingleOrDefaultAsync(m => m.UserId == userId, ct);
-        var plan = await PlanAsync(userId, ct);
-        var allowances = new List<FeatureAllowance>();
-        foreach (var f in Enum.GetValues<MeteredFeature>()) allowances.Add(await AllowanceAsync(userId, f, ct));
+        var plan = aiUsage.Plan;
         var targetStatus = await db.Targets.Where(t => t.UserId == userId && t.IsCurrent).Select(t => (SafetyStatus?)t.SafetyStatus).SingleOrDefaultAsync(ct);
+        var premiumFeatures = AiUsagePolicy.HasPremiumFeatures(plan);
         return new MembershipOverview(plan, plan == MembershipPlan.Premium ? membership?.ExpiresAt : null, membership?.Store, membership?.Source,
-            allowances, AdPolicy.ShowAds(plan, targetStatus));
+            aiUsage, new Entitlements(aiUsage.AiAvailable, premiumFeatures, premiumFeatures), options.Value.AdsEnabled && AdPolicy.ShowAds(plan, targetStatus),
+            await CanTestActivateAsync(userId, ct)); // only for allowlisted test accounts on a development server
     }
 
     public async Task TestActivateAsync(Guid userId, int days, CancellationToken ct)
     {
-        if (!options.Value.AllowTestActivation) throw new ApiException(404, "not_found");
+        // Same answer for "switched off" and "not your account", so the endpoint can't be probed.
+        if (!await CanTestActivateAsync(userId, ct)) throw new ApiException(404, "not_found");
+        days = Math.Clamp(days, 0, 31);
         var m = await db.Memberships.SingleOrDefaultAsync(x => x.UserId == userId, ct);
         if (m is null) db.Memberships.Add(m = new Membership { UserId = userId, Source = "Test" });
         m.Source = "Test";
-        m.ExpiresAt = days > 0 ? Now.AddDays(Math.Min(days, 31)) : Now;
+        m.ExpiresAt = days > 0 ? Now.AddDays(days) : Now;
         m.Store = "TEST";
         audit.Record(userId, days > 0 ? "membership.test_activated" : "membership.test_deactivated");
         await db.SaveChangesAsync(ct);

@@ -167,6 +167,9 @@ public static partial class ExplanationText
         ["macros_non_prescriptive"] = (
             "These protein, fat and carbohydrate amounts are shown as a reference only, not as targets. A registered dietitian can help set amounts that fit you.",
             "Estas quantidades de proteína, gordura e carboidratos são apenas uma referência, não metas. Um nutricionista pode ajudar a definir quantidades adequadas para você."),
+        ["macro_strategy_requires_premium"] = (
+            "You chose the {preference} style, which is part of Premium. Until then your protein, fat and carbohydrates use the Balanced style.",
+            "Você escolheu o estilo {preference}, que faz parte do Premium. Até lá, sua proteína, gordura e carboidratos seguem o estilo Equilibrado."),
         ["fibre_target"] = (
             "Aim for about {fibre} g of fibre a day from vegetables, fruit, beans and whole grains.",
             "Procure consumir cerca de {fibre} g de fibras por dia, vindas de verduras, legumes, frutas, feijões e grãos integrais."),
@@ -269,6 +272,50 @@ public static partial class ExplanationText
         ["fasting_eligible_info"] = (
             "You can choose a fasting schedule of up to {maxHours} hours. It's optional, it doesn't change your calorie targets, and ending a fast early is always fine — listen to your body.",
             "Você pode escolher um horário de jejum de até {maxHours} horas. É opcional, não muda suas metas de calorias, e encerrar o jejum antes é sempre permitido — ouça seu corpo."),
+
+        // --- Progress reports (neutral: no period is ever a failure) ---------------------
+        ["report_no_food_logged"] = (
+            "No meals were logged in this period. That's fine: any day you log helps, and you can start again today.",
+            "Nenhuma refeição foi registrada neste período. Tudo bem: cada dia registrado ajuda, e você pode recomeçar hoje."),
+        ["report_days_logged"] = (
+            "You logged food on {logged} of {days} days.",
+            "Você registrou refeições em {logged} de {days} dias."),
+        ["report_days_in_range"] = (
+            "{count} day(s) landed within your flexible calorie range.",
+            "{count} dia(s) ficaram dentro da sua faixa flexível de calorias."),
+        ["report_protein_near_target"] = (
+            "Your protein was close to your target on average. Nice and steady.",
+            "Sua proteína ficou perto da meta, em média. Constante e tranquilo."),
+        ["report_protein_tip"] = (
+            "Protein was below your target on average. Adding a protein food to one more meal is an easy step.",
+            "A proteína ficou abaixo da meta, em média. Incluir uma fonte de proteína em mais uma refeição é um passo fácil."),
+        ["report_fibre_tip"] = (
+            "Fibre was on the low side. Beans, vegetables, fruit and whole grains all help.",
+            "As fibras ficaram baixas. Feijão, legumes, frutas e grãos integrais ajudam."),
+        ["report_no_weigh_ins"] = (
+            "No weigh-ins this period. Once a week, in the same conditions, is plenty.",
+            "Nenhuma pesagem neste período. Uma vez por semana, nas mesmas condições, já basta."),
+        ["report_one_weigh_in"] = (
+            "One weigh-in can't show a change on its own. The trend appears over a few weeks.",
+            "Uma pesagem sozinha não mostra mudança. A tendência aparece ao longo de algumas semanas."),
+        ["report_weight_is_a_trend"] = (
+            "Day-to-day weight goes up and down, mostly with water. Look at the trend, not one number.",
+            "O peso sobe e desce no dia a dia, principalmente por causa de água. Observe a tendência, não um número."),
+        ["report_activity"] = (
+            "You recorded {minutes} minutes of activity on {days} day(s).",
+            "Você registrou {minutes} minutos de atividade em {days} dia(s)."),
+        ["report_activity_none"] = (
+            "No activity was recorded. Short walks count too.",
+            "Nenhuma atividade foi registrada. Caminhadas curtas também contam."),
+        ["report_sleep_tip"] = (
+            "You slept under 7 hours on average. Tired days are often hungrier days.",
+            "Você dormiu menos de 7 horas, em média. Dias cansados costumam ser dias de mais fome."),
+        ["report_waist_down"] = (
+            "Your waist measurement went down. Progress isn't only on the scale.",
+            "Sua medida de cintura diminuiu. O progresso não aparece só na balança."),
+        ["report_lessons"] = (
+            "You finished {count} Academy lesson(s).",
+            "Você concluiu {count} lição(ões) da Academy."),
 
         ["review_requires_confirmation"] = (
             "Nothing changes unless you accept it.",

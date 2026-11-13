@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
 using static Luma.Api.IntegrationTests.LumaApiFactory;
 
 namespace Luma.Api.IntegrationTests;
@@ -28,8 +30,6 @@ public class MembershipApiTests(LumaApiFactory api)
         return await c.PostAsync("/api/meals/analyze-photo", form);
     }
 
-    private static object Coach(string text) => new { messages = new[] { new { fromUser = true, text } } };
-
     private HttpClient Webhook()
     {
         var w = api.CreateClient();
@@ -52,58 +52,93 @@ public class MembershipApiTests(LumaApiFactory api)
     private async Task<string> Plan(HttpClient c) => (await c.GetFromJsonAsync<JsonElement>("/api/membership", Json)).GetProperty("plan").GetString()!;
 
     [Fact]
-    public async Task FreeUser_GetsThreePhotoAnalysesPerWeek_ThenPaywall()
+    public async Task FreeUser_SeesAds()
     {
         var (c, _) = await User();
+        Assert.True((await c.GetFromJsonAsync<JsonElement>("/api/membership", Json)).GetProperty("showAds").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Ads_AreOffUnlessEnabled()
+    {
+        // Production default: no ads until the app has an EEA ad-consent flow.
+        using var noAds = api.WithWebHostBuilder(b => b.UseSetting("Membership:AdsEnabled", "false"));
+        var (c, _) = await User();
+        var other = noAds.CreateClient();
+        other.DefaultRequestHeaders.Authorization = c.DefaultRequestHeaders.Authorization;
+        Assert.False((await other.GetFromJsonAsync<JsonElement>("/api/membership", Json)).GetProperty("showAds").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Premium_HasNoAds()
+    {
+        var (c, _) = await User();
+        await api.MakePremiumAsync(c);
         for (var i = 0; i < 3; i++) Assert.Equal(HttpStatusCode.OK, (await Photo(c)).StatusCode);
-        var blocked = await Photo(c);
-        Assert.Equal(HttpStatusCode.PaymentRequired, blocked.StatusCode);
-        Assert.Equal("premium_required", (await blocked.Content.ReadFromJsonAsync<JsonElement>(Json)).GetProperty("code").GetString());
-
-        var overview = await c.GetFromJsonAsync<JsonElement>("/api/membership", Json);
-        var photo = overview.GetProperty("allowances").EnumerateArray().Single(a => a.GetProperty("feature").GetString() == "PhotoAnalysis");
-        Assert.Equal(3, photo.GetProperty("used").GetInt32());
-        Assert.Equal(0, photo.GetProperty("remaining").GetInt32());
-        Assert.True(overview.GetProperty("showAds").GetBoolean());
-
-        // Text description stays free and unlimited.
-        Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync("/api/meals/parse-text", new { text = "rice chicken salad" }, Json)).StatusCode);
-    }
-
-    [Fact]
-    public async Task Allowance_ResetsNextWeek()
-    {
-        var (c, _) = await User();
-        for (var i = 0; i < 3; i++) await Photo(c);
-        var realNow = api.Clock.Now;
-        try
-        {
-            api.Clock.Now = realNow.AddDays(7);
-            Assert.Equal(HttpStatusCode.OK, (await Photo(c)).StatusCode);
-        }
-        finally
-        {
-            api.Clock.Now = realNow;
-        }
-    }
-
-    [Fact]
-    public async Task FreeUser_GetsFiveCoachMessagesPerWeek()
-    {
-        var (c, _) = await User();
-        for (var i = 0; i < 5; i++) Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync("/api/coach/messages", Coach("hi"), Json)).StatusCode);
-        Assert.Equal(HttpStatusCode.PaymentRequired, (await c.PostAsJsonAsync("/api/coach/messages", Coach("hi"), Json)).StatusCode);
-    }
-
-    [Fact]
-    public async Task Premium_IsUnlimited_AndHasNoAds()
-    {
-        var (c, _) = await User();
-        Assert.Equal(HttpStatusCode.NoContent, (await c.PostAsync("/api/membership/test-activate?days=7", null)).StatusCode);
-        for (var i = 0; i < 6; i++) Assert.Equal(HttpStatusCode.OK, (await Photo(c)).StatusCode);
         var overview = await c.GetFromJsonAsync<JsonElement>("/api/membership", Json);
         Assert.Equal("Premium", overview.GetProperty("plan").GetString());
         Assert.False(overview.GetProperty("showAds").GetBoolean());
+    }
+
+    // ------------------------------------------------------------------ Test activation (simulated Premium)
+
+    [Fact]
+    public async Task TestActivation_OrdinaryUser_Gets404_AndStaysFree()
+    {
+        var (c, userId) = await User();
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsync("/api/membership/test-activate?days=7", null)).StatusCode);
+        var overview = await c.GetFromJsonAsync<JsonElement>("/api/membership", Json);
+        Assert.Equal("Free", overview.GetProperty("plan").GetString());
+        Assert.False(overview.GetProperty("testActivationAvailable").GetBoolean());
+        using var db = api.CreateDbContext();
+        Assert.False(db.Memberships.Any(m => m.UserId == userId));
+    }
+
+    [Fact]
+    public async Task TestActivation_RequiresSignIn()
+    {
+        Assert.Equal(HttpStatusCode.Unauthorized, (await api.CreateClient().PostAsync("/api/membership/test-activate?days=7", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task TestActivation_AllowlistedTester_CanStartAndEndIt_CappedAt31Days()
+    {
+        var c = await api.TesterAsync();
+        try
+        {
+            Assert.True((await c.GetFromJsonAsync<JsonElement>("/api/membership", Json)).GetProperty("testActivationAvailable").GetBoolean());
+            Assert.Equal(HttpStatusCode.NoContent, (await c.PostAsync("/api/membership/test-activate?days=365", null)).StatusCode);
+            var overview = await c.GetFromJsonAsync<JsonElement>("/api/membership", Json);
+            Assert.Equal("Premium", overview.GetProperty("plan").GetString());
+            Assert.Equal(api.Clock.GetUtcNow().AddDays(31), overview.GetProperty("expiresAt").GetDateTimeOffset());
+            Assert.Equal(HttpStatusCode.NoContent, (await c.PostAsync("/api/membership/test-activate?days=0", null)).StatusCode);
+            Assert.Equal("Free", await Plan(c));
+        }
+        finally
+        {
+            await c.PostAsync("/api/membership/test-activate?days=0", null);
+        }
+    }
+
+    [Fact]
+    public async Task TestActivation_SwitchedOff_IsRefusedEvenForTheTester()
+    {
+        using var off = api.WithWebHostBuilder(b => b.UseSetting("Membership:AllowTestActivation", "false"));
+        var token = (await api.TesterAsync()).DefaultRequestHeaders.Authorization;
+        var c = off.CreateClient();
+        c.DefaultRequestHeaders.Authorization = token;
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsync("/api/membership/test-activate?days=7", null)).StatusCode);
+        Assert.False((await c.GetFromJsonAsync<JsonElement>("/api/membership", Json)).GetProperty("testActivationAvailable").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Staging")]
+    public void TestActivation_SwitchedOnOutsideDevelopment_StopsTheApiFromStarting(string environment)
+    {
+        using var server = api.WithWebHostBuilder(b => b.UseEnvironment(environment));
+        var e = Assert.ThrowsAny<Exception>(() => server.CreateClient());
+        Assert.Contains("AllowTestActivation", e.ToString());
     }
 
     [Fact]

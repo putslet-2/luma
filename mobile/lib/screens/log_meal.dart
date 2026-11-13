@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
@@ -11,23 +10,27 @@ import '../api/models.dart';
 import '../services/voice.dart';
 import '../state/session.dart';
 import '../ui/widgets.dart';
+import 'ai_usage.dart';
 import 'barcode_scanner.dart';
-import 'paywall.dart';
 import 'quick_add.dart';
 import 'suggestions.dart';
 
 /// Entry point for logging a meal: search the database, describe it in words, or use a photo.
 /// Every path ends in [ConfirmMealScreen]; nothing is saved before the user confirms.
+/// Which tab "Log meal" opens on. `scan` opens search and starts the barcode scanner straight away.
+enum LogMode { quick, search, ideas, describe, photo, scan }
+
 class LogMealScreen extends StatefulWidget {
-  const LogMealScreen({super.key, required this.mealType, required this.date});
+  const LogMealScreen({super.key, required this.mealType, required this.date, this.mode = LogMode.quick});
   final String mealType;
   final String date;
+  final LogMode mode;
   @override
   State<LogMealScreen> createState() => _LogMealScreenState();
 }
 
 class _LogMealScreenState extends State<LogMealScreen> with SingleTickerProviderStateMixin {
-  late final _tabs = TabController(length: 5, vsync: this);
+  late final _tabs = TabController(length: 5, vsync: this, initialIndex: widget.mode == LogMode.scan ? 1 : widget.mode.index);
 
   /// True once a quick add (or undo) happened, so the dashboard refreshes when this screen closes.
   bool _changed = false;
@@ -86,10 +89,10 @@ class _LogMealScreenState extends State<LogMealScreen> with SingleTickerProvider
               onChanged: () => _changed = true,
               // Nothing logged before (e.g. a new user): start on search instead.
               onEmpty: () {
-                if (_tabs.index == 0) _tabs.animateTo(1);
+                if (_tabs.index == 0 && widget.mode == LogMode.quick) _tabs.animateTo(1);
               },
             ),
-            FoodSearchPanel(onPick: (food) => _review([draftForFood(food)])),
+            FoodSearchPanel(onPick: (food) => _review([draftForFood(food)]), scanOnOpen: widget.mode == LogMode.scan),
             SuggestionsPanel(date: widget.date, mealType: widget.mealType, onChanged: () => _changed = true),
             _DescribePanel(onDraft: (d) => _review(d.items, draft: d)),
             _PhotoPanel(onDraft: (d) => _review(d.items, draft: d)),
@@ -116,9 +119,12 @@ DraftEntry draftForFood(Food food) {
 
 /// Searches the food database by name or brand, with barcode lookup and custom foods.
 class FoodSearchPanel extends StatefulWidget {
-  const FoodSearchPanel({super.key, required this.onPick, this.initialQuery = ''});
+  const FoodSearchPanel({super.key, required this.onPick, this.initialQuery = '', this.scanOnOpen = false});
   final ValueChanged<Food> onPick;
   final String initialQuery;
+
+  /// Opens the barcode scanner as soon as the panel appears ("Scan barcode" from Home or the Add menu).
+  final bool scanOnOpen;
   @override
   State<FoodSearchPanel> createState() => _FoodSearchPanelState();
 }
@@ -135,6 +141,14 @@ class _FoodSearchPanelState extends State<FoodSearchPanel> {
   void initState() {
     super.initState();
     if (widget.initialQuery.length >= 2) _search(widget.initialQuery);
+    if (widget.scanOnOpen) WidgetsBinding.instance.addPostFrameCallback((_) => _scan());
+  }
+
+  Future<void> _scan() async {
+    final code = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const BarcodeScannerScreen()));
+    if (code == null || !mounted) return;
+    _barcode.text = code;
+    await _lookupBarcode();
   }
 
   @override
@@ -195,7 +209,7 @@ class _FoodSearchPanelState extends State<FoodSearchPanel> {
     children: [
       TextField(
         controller: _query,
-        autofocus: widget.initialQuery.isEmpty,
+        autofocus: widget.initialQuery.isEmpty && !widget.scanOnOpen,
         onChanged: _onChanged,
         decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: context.t('searchFoods')),
       ),
@@ -221,12 +235,7 @@ class _FoodSearchPanelState extends State<FoodSearchPanel> {
       OutlinedButton.icon(
         icon: const Icon(Icons.qr_code_scanner),
         label: Text(context.t('scanBarcode')),
-        onPressed: () async {
-          final code = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const BarcodeScannerScreen()));
-          if (code == null || !mounted) return;
-          _barcode.text = code;
-          await _lookupBarcode();
-        },
+        onPressed: _scan,
       ),
       Row(
         children: [
@@ -315,37 +324,6 @@ class _AiGateState extends State<_AiGate> {
   }
 }
 
-String aiError(Session s, Object e) => e is ApiException && e.code == 'ai_unavailable' ? s.t('aiUnavailable') : s.t('genericError');
-
-/// "2 of 3 free photo analyses left this week" for free members; nothing for Premium.
-String? allowanceText(Session s, String feature, String key) {
-  final list = (s.membership?['allowances'] as List?)?.cast<Map<String, dynamic>>() ?? const [];
-  final a = list.where((x) => x['feature'] == feature).firstOrNull;
-  if (a == null || a['limit'] == null) return null;
-  return s.t(key, {'n': a['remaining'], 'limit': a['limit']});
-}
-
-/// Explains the weekly limit and offers Premium. Returns true if the user upgraded.
-Future<bool> handleLimit(BuildContext context, String feature) async {
-  final s = context.session;
-  final list = (s.membership?['allowances'] as List?)?.cast<Map<String, dynamic>>() ?? const [];
-  final reset = list.where((x) => x['feature'] == feature).firstOrNull?['resetsOn'] as String?;
-  final date = reset == null ? '' : DateFormat.MMMd(s.language == 'pt-BR' ? 'pt_BR' : 'en').format(DateTime.parse(reset));
-  final go = await showDialog<bool>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text(s.t('premium')),
-      content: Text(s.t('limitReached', {'feature': s.t('feature_$feature'), 'date': date})),
-      actions: [
-        TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(s.t('cancel'))),
-        FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(s.t('goPremium'))),
-      ],
-    ),
-  );
-  if (go != true || !context.mounted) return false;
-  return openPaywall(context);
-}
-
 class _DescribePanel extends StatefulWidget {
   const _DescribePanel({required this.onDraft});
   final ValueChanged<MealDraft> onDraft;
@@ -357,6 +335,9 @@ class _DescribePanelState extends State<_DescribePanel> {
   final _text = TextEditingController();
   bool _busy = false, _listening = false;
   String? _error;
+
+  /// One key per distinct description: retrying the same text after an error is never charged twice.
+  String? _key, _keyText;
 
   /// Text typed before speaking; spoken words are added after it.
   String _before = '';
@@ -379,10 +360,19 @@ class _DescribePanelState extends State<_DescribePanel> {
       _busy = true;
       _error = null;
     });
+    final session = context.session;
+    final text = _text.text.trim();
+    if (_keyText != text) {
+      _key = const Uuid().v4();
+      _keyText = text;
+    }
     try {
-      widget.onDraft(await context.api.parseText(_text.text.trim()));
+      final draft = await session.api.parseText(text, idempotencyKey: _key);
+      _keyText = null; // done: the next request is a new one
+      widget.onDraft(draft);
+      await session.refreshMembership();
     } catch (e) {
-      if (mounted) setState(() => _error = aiError(context.session, e));
+      if (mounted && !await handleAiLimit(context, e) && mounted) setState(() => _error = aiError(session, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -433,10 +423,12 @@ class _DescribePanelState extends State<_DescribePanel> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    if (!context.watch<Session>().aiAvailable) return AiLockedCardPage(alternative: context.t('aiLockedSearch'));
     return _AiGate(
       child: AppPage(
         children: [
           Muted(context.t('describeHelp')),
+          const AiUsageIndicator(),
           if (_listening)
             FilledButton.icon(
               style: FilledButton.styleFrom(backgroundColor: scheme.error, foregroundColor: scheme.onError, minimumSize: const Size.fromHeight(56)),
@@ -508,29 +500,26 @@ class _PhotoPanelState extends State<_PhotoPanel> {
       _error = null;
     });
     try {
-      widget.onDraft(await api.analyzePhoto(await file.readAsBytes(), file.name));
+      // A new key per photo picked; the server never charges twice for one key.
+      widget.onDraft(await api.analyzePhoto(await file.readAsBytes(), file.name, idempotencyKey: const Uuid().v4()));
       await session.refreshMembership();
-    } on ApiException catch (e) {
-      if (e.code == 'premium_required' && mounted) {
-        setState(() => _busy = false);
-        await handleLimit(context, 'PhotoAnalysis');
-      } else {
-        setState(() => _error = aiError(context.session, e));
-      }
     } catch (e) {
-      setState(() => _error = aiError(context.session, e));
+      if (mounted) setState(() => _busy = false);
+      if (mounted && !await handleAiLimit(context, e) && mounted) setState(() => _error = aiError(session, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) => _AiGate(
+  Widget build(BuildContext context) => !context.watch<Session>().aiAvailable
+      ? AiLockedCardPage(alternative: context.t('aiLockedSearch'))
+      : _AiGate(
     child: AppPage(
       children: [
         Muted(context.t('photoHelp')),
         Badge2(context.t('photoDisclaimer'), accent: true),
-        if (allowanceText(context.watch<Session>(), 'PhotoAnalysis', 'photosLeft') case final text?) Muted(text),
+        const AiUsageIndicator(),
         if (_busy) ...[const LinearProgressIndicator(), Muted(context.t('analyzing'))],
         ErrorLine(_error),
         FilledButton.icon(onPressed: _busy ? null : () => _pick(ImageSource.camera), icon: const Icon(Icons.photo_camera), label: Text(context.t('takePhoto'))),

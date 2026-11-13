@@ -35,10 +35,13 @@ public static class UserContext
     }
 }
 
-public sealed class ApiException(int status, string code, string? detail = null) : Exception(detail ?? code)
+/// <param name="extensions">Extra machine-readable fields added to the problem response (e.g. quota numbers).</param>
+public sealed class ApiException(int status, string code, string? detail = null, IReadOnlyDictionary<string, object?>? extensions = null)
+    : Exception(detail ?? code)
 {
     public int Status { get; } = status;
     public string Code { get; } = code;
+    public IReadOnlyDictionary<string, object?> Extensions { get; } = extensions ?? new Dictionary<string, object?>();
 }
 
 public interface IAuditLog
@@ -56,6 +59,7 @@ public sealed class AuditLog(LumaDbContext db, TimeProvider clock) : IAuditLog
 public static class ConsentPolicies
 {
     public const string HealthData = "HealthDataConsent";
+    /// <summary>Bump when the privacy policy or consent text changes materially: everyone is asked to consent again.</summary>
     public const string CurrentPolicyVersion = "2026-11";
 }
 
@@ -76,8 +80,10 @@ public sealed class ConsentRequirementHandler(LumaDbContext db) : AuthorizationH
 
 public static class ConsentService
 {
+    /// <summary>The latest answer is "granted" and was given to the current privacy policy version.</summary>
     public static async Task<bool> HasConsentAsync(LumaDbContext db, Guid userId, ConsentType type) =>
         await db.Consents.Where(c => c.UserId == userId && c.Type == type)
             .OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id)
-            .Select(c => (bool?)c.Granted).FirstOrDefaultAsync() == true;
+            .Select(c => new { c.Granted, c.PolicyVersion }).FirstOrDefaultAsync() is { Granted: true } latest
+        && latest.PolicyVersion == ConsentPolicies.CurrentPolicyVersion;
 }

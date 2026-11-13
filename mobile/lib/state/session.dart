@@ -56,10 +56,38 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Plan, weekly AI allowances and whether to show ads, as decided by the server.
+  /// Plan, AI usage, entitlements and whether to show ads, as decided by the server. The app only displays these;
+  /// the server enforces them on every AI request.
   Map<String, dynamic>? membership;
   bool get isPremium => membership?['plan'] == 'Premium';
   bool get showAds => membership?['showAds'] == true;
+
+  /// `aiUsage` from the server: freeLimit, usedInteractions, remainingInteractions, aiAvailable, fair use.
+  Map<String, dynamic>? get aiUsage => membership?['aiUsage'] as Map<String, dynamic>?;
+
+  /// False only when the server said this account has no AI left (Free with both free interactions used).
+  /// Unknown (not loaded yet) counts as available: the server decides when the request is made.
+  bool get aiAvailable => aiUsage?['aiAvailable'] as bool? ?? true;
+
+  /// A Premium-only feature (`customMacroDistribution`, `advancedReports`).
+  bool entitled(String feature) => (membership?['entitlements'] as Map<String, dynamic>?)?[feature] == true;
+
+  /// Applies the numbers from an `AI_QUOTA_EXCEEDED` response without waiting for a refresh.
+  void applyQuotaExceeded(Map<String, dynamic> details) {
+    final m = membership;
+    if (m == null) return;
+    membership = {
+      ...m,
+      'aiUsage': {
+        ...?aiUsage,
+        'freeLimit': details['freeLimit'],
+        'usedInteractions': details['usedInteractions'],
+        'remainingInteractions': details['remainingInteractions'],
+        'aiAvailable': false,
+      },
+    };
+    notifyListeners();
+  }
 
   /// The Luma user ID, read from the sign-in token. Used to link store purchases to this account.
   String? get userId {
@@ -79,13 +107,6 @@ class Session extends ChangeNotifier {
       membership = (await api.get('/api/membership')) as Map<String, dynamic>;
       notifyListeners();
     } catch (_) {}
-  }
-
-  /// Remaining free uses this week for a metered feature, or null when unlimited.
-  int? remaining(String feature) {
-    final list = (membership?['allowances'] as List?)?.cast<Map<String, dynamic>>() ?? const [];
-    final a = list.where((x) => x['feature'] == feature).firstOrNull;
-    return a?['remaining'] as int?;
   }
 
   String language = ui.PlatformDispatcher.instance.locale.languageCode == 'pt' ? 'pt-BR' : 'en';

@@ -184,6 +184,55 @@ public class FoodLoggingApiTests(LumaApiFactory api)
         Assert.Equal(344, daily.GetProperty("totals").GetProperty("calories").GetDouble());
     }
 
+    private async Task<JsonElement> Banana(HttpClient c) =>
+        (await c.GetFromJsonAsync<JsonElement>("/api/foods/search?q=banana", Json)).EnumerateArray().First(f => f.GetProperty("name").GetString() == "Bananas, raw");
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConcurrentFirstSaves_ToAnEmptyMeal_AreAllKept(bool withKeys)
+    {
+        // Two devices (or a quick double add) adding different foods to an empty breakfast at the same moment.
+        var c = await User();
+        var banana = (await Banana(c)).GetProperty("id").GetGuid();
+        var date = api.Clock.Today.AddDays(-20 - (withKeys ? 1 : 0));
+        var results = await Task.WhenAll(Enumerable.Range(0, 5).Select(i => c.PostAsJsonAsync("/api/meals", new
+        {
+            date, mealType = "Breakfast", idempotencyKey = withKeys ? $"first-save-{Guid.NewGuid():N}" : null,
+            items = new[] { new { foodId = banana, grams = 100 + i } },
+        }, Json)));
+        Assert.All(results, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+
+        var daily = await c.GetFromJsonAsync<JsonElement>($"/api/meals/daily?date={date:yyyy-MM-dd}", Json);
+        var meals = daily.GetProperty("meals");
+        Assert.Equal(1, meals.GetArrayLength());
+        Assert.Equal(5, meals[0].GetProperty("items").GetArrayLength());
+        Assert.Equal(Math.Round(0.89 * (100 + 101 + 102 + 103 + 104), 2), daily.GetProperty("totals").GetProperty("calories").GetDouble(), 2);
+    }
+
+    [Fact]
+    public async Task EditingTheWeightOfACorrectedPortionItem_KeepsTheCountInPortions()
+    {
+        var c = await User();
+        var banana = await Banana(c);
+        var food = await c.GetFromJsonAsync<JsonElement>($"/api/foods/{banana.GetProperty("id").GetGuid()}", Json);
+        var portion = food.GetProperty("portions")[0];
+        var portionGrams = portion.GetProperty("amountInBaseUnit").GetDouble();
+        var saved = await Body(await c.PostAsJsonAsync("/api/meals", new
+        {
+            date = api.Clock.Today.AddDays(-22), mealType = "Snack",
+            items = new[] { new { foodId = banana.GetProperty("id").GetGuid(), quantity = 2.0, unit = "Portion", portionId = portion.GetProperty("id").GetGuid() } },
+        }, Json));
+        var id = saved.GetProperty("meal").GetProperty("items")[0].GetProperty("id").GetGuid();
+        (await c.PatchAsJsonAsync($"/api/meals/items/{id}", new { correctedValues = new { calories = 200, proteinGrams = 2, carbohydrateGrams = 50, fatGrams = 1, fibreGrams = 6 } }, Json))
+            .EnsureSuccessStatusCode();
+
+        var edited = await Body(await c.PatchAsJsonAsync($"/api/meals/items/{id}", new { grams = Math.Round(portionGrams * 3, 2) }, Json));
+        Assert.Equal("Portion", edited.GetProperty("unit").GetString());
+        Assert.Equal(3, edited.GetProperty("quantity").GetDouble(), 2);
+        Assert.Equal(300, edited.GetProperty("calories").GetDouble(), 1); // corrected values scale with the amount
+    }
+
     // ------------------------------------------------------------------ Photos
 
     private static MultipartFormDataContent PhotoForm(byte[] bytes, string contentType = "image/png")
@@ -314,7 +363,7 @@ public class FoodLoggingApiTests(LumaApiFactory api)
         string key;
         await using (var db = api.CreateDbContext()) key = (await db.MealPhotos.SingleAsync(p => p.Id == photoId)).StorageKey!;
 
-        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync("/api/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await DeleteAccountAsync(c)).StatusCode);
         Assert.False(File.Exists(Path.Combine(api.PhotoPath, key + ".bin")));
     }
 

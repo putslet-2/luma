@@ -54,24 +54,73 @@ namespace Luma.Infrastructure.Data.Migrations
                     b.ToTable("activity_entries", "health");
                 });
 
-            modelBuilder.Entity("Luma.Infrastructure.Data.AiUsage", b =>
+            modelBuilder.Entity("Luma.Infrastructure.Data.AiInteraction", b =>
                 {
-                    b.Property<Guid>("UserId")
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FailureCode")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
                     b.Property<string>("Feature")
+                        .IsRequired()
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
-                    b.Property<DateOnly>("WeekStart")
-                        .HasColumnType("date");
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
-                    b.Property<int>("Count")
-                        .HasColumnType("integer");
+                    b.Property<string>("NetworkHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
-                    b.HasKey("UserId", "Feature", "WeekStart");
+                    b.Property<string>("Plan")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
 
-                    b.ToTable("ai_usage", "account");
+                    b.Property<string>("RequestId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("ReservedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ResponseJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NetworkHash", "CreatedAt");
+
+                    b.HasIndex("UserId", "RequestId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "Status", "Plan");
+
+                    b.ToTable("ai_interactions", "account");
                 });
 
             modelBuilder.Entity("Luma.Infrastructure.Data.Allergy", b =>
@@ -129,6 +178,49 @@ namespace Luma.Infrastructure.Data.Migrations
                     b.HasIndex("UserId", "At");
 
                     b.ToTable("audit_events", "account");
+                });
+
+            modelBuilder.Entity("Luma.Infrastructure.Data.BodyMeasurement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<double?>("ArmCm")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("ChestCm")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<double?>("HipsCm")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("NeckCm")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("ThighCm")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<double?>("WaistCm")
+                        .HasColumnType("double precision");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Date")
+                        .IsUnique();
+
+                    b.ToTable("body_measurements", "health");
                 });
 
             modelBuilder.Entity("Luma.Infrastructure.Data.ConsentRecord", b =>
@@ -625,6 +717,82 @@ namespace Luma.Infrastructure.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Luma.Infrastructure.Data.HabitEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<int?>("SleepMinutes")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("Steps")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("WaterMl")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Date")
+                        .IsUnique();
+
+                    b.ToTable("habit_entries", "health");
+                });
+
+            modelBuilder.Entity("Luma.Infrastructure.Data.LessonProgress", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("BestScore")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("LastScore")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("LessonId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int?>("QuizTotal")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "LessonId")
+                        .IsUnique();
+
+                    b.ToTable("lesson_progress", "learning");
+                });
+
             modelBuilder.Entity("Luma.Infrastructure.Data.Meal", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1115,6 +1283,15 @@ namespace Luma.Infrastructure.Data.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.Property<string>("ExperienceLevel")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("FirstName")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
                     b.Property<double?>("HeightCm")
                         .HasColumnType("double precision");
 
@@ -1287,7 +1464,7 @@ namespace Luma.Infrastructure.Data.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Luma.Infrastructure.Data.AiUsage", b =>
+            modelBuilder.Entity("Luma.Infrastructure.Data.AiInteraction", b =>
                 {
                     b.HasOne("Luma.Infrastructure.Data.UserAccount", null)
                         .WithMany()
@@ -1301,6 +1478,15 @@ namespace Luma.Infrastructure.Data.Migrations
                     b.HasOne("Luma.Infrastructure.Data.UserProfile", null)
                         .WithMany("Allergies")
                         .HasForeignKey("UserProfileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Luma.Infrastructure.Data.BodyMeasurement", b =>
+                {
+                    b.HasOne("Luma.Infrastructure.Data.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -1398,6 +1584,24 @@ namespace Luma.Infrastructure.Data.Migrations
                     b.HasOne("Luma.Infrastructure.Data.Food", null)
                         .WithMany("Portions")
                         .HasForeignKey("FoodId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Luma.Infrastructure.Data.HabitEntry", b =>
+                {
+                    b.HasOne("Luma.Infrastructure.Data.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Luma.Infrastructure.Data.LessonProgress", b =>
+                {
+                    b.HasOne("Luma.Infrastructure.Data.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

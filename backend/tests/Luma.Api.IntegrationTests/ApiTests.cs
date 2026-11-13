@@ -339,6 +339,40 @@ public class CoachTests(LumaApiFactory api)
 public class PrivacyTests(LumaApiFactory api)
 {
     [Fact]
+    public async Task DeletingTheAccount_NeedsThePassword()
+    {
+        var c = await api.NewUserAsync();
+        var userId = (await c.GetFromJsonAsync<JsonElement>("/api/me/export", Json)).GetProperty("account").GetProperty("id").GetGuid();
+        Assert.False((await c.DeleteAsync("/api/me")).IsSuccessStatusCode); // no password at all (415/400)
+        var wrong = await LumaApiFactory.DeleteAccountAsync(c, "not-my-password");
+        Assert.Equal(HttpStatusCode.Forbidden, wrong.StatusCode); // 403, so the app doesn't sign out on a typo
+        Assert.Equal("password_incorrect", (await wrong.Content.ReadFromJsonAsync<JsonElement>(Json)).GetProperty("code").GetString());
+        await using (var db = api.CreateDbContext()) Assert.True(await db.Accounts.AnyAsync(a => a.Id == userId));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await LumaApiFactory.DeleteAccountAsync(c)).StatusCode);
+        await using (var db = api.CreateDbContext()) Assert.False(await db.Accounts.AnyAsync(a => a.Id == userId));
+    }
+
+    [Fact]
+    public async Task ConsentToAnOlderPolicyVersion_IsAskedAgain()
+    {
+        var c = await api.NewUserAsync();
+        (await c.PutAsJsonAsync("/api/profile", Profiles.Metric(api.Clock.Today), Json)).EnsureSuccessStatusCode();
+        var userId = (await c.GetFromJsonAsync<JsonElement>("/api/me/export", Json)).GetProperty("account").GetProperty("id").GetGuid();
+        await using (var db = api.CreateDbContext())
+        {
+            await db.Consents.Where(x => x.UserId == userId).ExecuteUpdateAsync(u => u.SetProperty(x => x.PolicyVersion, "2025-01"));
+        }
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await c.GetAsync("/api/profile")).StatusCode);
+        var consents = await c.GetFromJsonAsync<JsonElement>("/api/consents", Json);
+        Assert.False(consents.EnumerateArray().Single(x => x.GetProperty("type").GetString() == "HealthDataProcessing").GetProperty("granted").GetBoolean());
+
+        (await c.PostAsJsonAsync("/api/consents", new { type = "HealthDataProcessing", granted = true }, Json)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/api/profile")).StatusCode);
+    }
+
+    [Fact]
     public async Task Export_ThenDelete_RemovesEverything()
     {
         var c = await api.NewUserAsync();
@@ -350,7 +384,7 @@ public class PrivacyTests(LumaApiFactory api)
         Assert.Equal(1, export.GetProperty("calculationHistory").GetArrayLength());
         var userId = export.GetProperty("account").GetProperty("id").GetGuid();
 
-        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync("/api/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await DeleteAccountAsync(c)).StatusCode);
         await using var db = api.CreateDbContext();
         Assert.False(await db.Accounts.AnyAsync(a => a.Id == userId));
         Assert.False(await db.Profiles.AnyAsync(p => p.UserId == userId));

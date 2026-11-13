@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
@@ -96,6 +97,14 @@ builder.Services.AddScoped<PrivacyService>();
 builder.Services.AddScoped<MealLoggingService>();
 builder.Services.AddScoped<FastingService>();
 builder.Services.AddScoped<MembershipService>();
+builder.Services.AddScoped<AiUsageService>();
+// Lesson content ships with the API and is validated once at start-up: invalid content stops the API, never a user.
+builder.Services.AddSingleton(_ => Luma.Nutrition.Learning.AcademyCatalog.LoadEmbedded());
+builder.Services.AddScoped<AcademyService>();
+builder.Services.AddScoped<HabitsAndMeasurementsService>();
+builder.Services.AddScoped<ReportService>();
+builder.Services.AddScoped<GuideAndCompareService>();
+builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<PhotoRetention>();
 if (config.GetValue("Photos:RunRetentionWorker", true)) builder.Services.AddHostedService<PhotoRetentionWorker>();
 
@@ -149,6 +158,16 @@ builder.Services.AddRateLimiter(o =>
         _ => new FixedWindowRateLimiterOptions { PermitLimit = config.GetValue("RateLimits:CoachPerMinute", 10), Window = TimeSpan.FromMinutes(1) }));
 });
 
+// Behind a load balancer or reverse proxy the connection's IP is the proxy's. The client IP (used by the per-IP sign-in
+// rate limit and the per-network free AI cap) is taken from X-Forwarded-For only when the request comes from a proxy
+// listed here; anyone else's X-Forwarded-For is ignored. Loopback is trusted by default.
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    foreach (var proxy in config.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? []) o.KnownProxies.Add(System.Net.IPAddress.Parse(proxy));
+    foreach (var network in config.GetSection("ForwardedHeaders:KnownNetworks").Get<string[]>() ?? []) o.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
+});
+
 builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
     p.WithOrigins(config.GetSection("Cors:Origins").Get<string[]>() ?? []).AllowAnyHeader().AllowAnyMethod()));
 
@@ -157,6 +176,14 @@ builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
+
+// Simulated Premium must never be reachable outside Development/Testing, whatever the configuration says.
+if (app.Services.GetRequiredService<IOptions<MembershipOptions>>().Value.AllowTestActivation && !MembershipService.IsTestActivationEnvironment(app.Environment))
+{
+    throw new InvalidOperationException($"Membership:AllowTestActivation must be false in the {app.Environment.EnvironmentName} environment.");
+}
+
+app.UseForwardedHeaders();
 
 app.UseExceptionHandler(errorApp => errorApp.Run(async ctx =>
 {
@@ -168,8 +195,9 @@ app.UseExceptionHandler(errorApp => errorApp.Run(async ctx =>
         _ => (500, "server_error"),
     };
     ctx.Response.StatusCode = status;
-    await Results.Problem(statusCode: status, title: code, detail: ex is ApiException ? ex.Message : null,
-        extensions: new Dictionary<string, object?> { ["code"] = code }).ExecuteAsync(ctx);
+    var extensions = new Dictionary<string, object?> { ["code"] = code };
+    if (ex is ApiException { Extensions: var extra }) foreach (var (k, v) in extra) extensions[k] = v;
+    await Results.Problem(statusCode: status, title: code, detail: ex is ApiException ? ex.Message : null, extensions: extensions).ExecuteAsync(ctx);
 }));
 
 if (app.Environment.IsDevelopment())

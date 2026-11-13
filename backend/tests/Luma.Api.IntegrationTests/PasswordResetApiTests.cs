@@ -217,7 +217,7 @@ public class PasswordResetApiTests(LumaApiFactory api)
         await Forgot(email);
         var c = api.CreateClient();
         c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        (await c.DeleteAsync("/api/me")).EnsureSuccessStatusCode();
+        (await LumaApiFactory.DeleteAccountAsync(c, OldPassword)).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.BadRequest, (await Reset(LatestToken(email))).StatusCode);
     }
 }

@@ -77,14 +77,30 @@ public sealed class FakeMealUnderstanding : IMealUnderstandingService
 {
     public string? LastText { get; private set; }
     public byte[]? LastImage { get; private set; }
+    private int calls;
+    public int Calls => calls;
 
-    public Task<AiResult<ParsedMeal>> ParseTextAsync(string text, string language, CancellationToken ct)
+    /// <summary>When set, every call returns this outcome without a value (simulated AI failure).</summary>
+    public AiOutcome? FailWith { get; set; }
+
+    /// <summary>Simulated AI latency, so concurrent requests overlap.</summary>
+    public TimeSpan Delay { get; set; }
+
+    public async Task<AiResult<ParsedMeal>> ParseTextAsync(string text, string language, CancellationToken ct)
+    {
+        Interlocked.Increment(ref calls);
+        if (Delay > TimeSpan.Zero) await Task.Delay(Delay, ct);
+        if (FailWith is { } fail) return new AiResult<ParsedMeal>(fail, null);
+        return Parse(text);
+    }
+
+    private AiResult<ParsedMeal> Parse(string text)
     {
         LastText = text;
         if (text.Contains("arroz"))
         {
             // English name matches the USDA fixture perfectly; the Portuguese name only partly matches TACO.
-            return Task.FromResult(new AiResult<ParsedMeal>(AiOutcome.Ok, new ParsedMeal
+            return (new AiResult<ParsedMeal>(AiOutcome.Ok, new ParsedMeal
             {
                 MealType = "Lunch",
                 Items = [new() { Name = "rice, white, long-grain, regular, cooked", LocalName = "arroz, branco, cozido", Quantity = 150, Unit = "g", Confidence = "high" }],
@@ -93,7 +109,7 @@ public sealed class FakeMealUnderstanding : IMealUnderstandingService
 
         if (text.Contains("mango slices"))
         {
-            return Task.FromResult(new AiResult<ParsedMeal>(AiOutcome.Ok, new ParsedMeal
+            return (new AiResult<ParsedMeal>(AiOutcome.Ok, new ParsedMeal
             {
                 Items = [new() { Name = "mango, pulp, raw", Quantity = 3, Unit = "slice", EstimatedGrams = 120, Confidence = "medium" }],
             }));
@@ -101,7 +117,7 @@ public sealed class FakeMealUnderstanding : IMealUnderstandingService
 
         if (text.Contains("breakfast"))
         {
-            return Task.FromResult(new AiResult<ParsedMeal>(AiOutcome.Ok, new ParsedMeal
+            return (new AiResult<ParsedMeal>(AiOutcome.Ok, new ParsedMeal
             {
                 MealType = "Breakfast",
                 Items =
@@ -120,13 +136,16 @@ public sealed class FakeMealUnderstanding : IMealUnderstandingService
         };
         if (text.Contains("smoothie")) items.Add(new() { Name = "dragonfruit smoothie", Quantity = 1, Unit = "glass", Confidence = "medium" });
         if (text.Contains("weird")) items.Add(new() { Name = "mystery", Quantity = -5, Unit = "g" });
-        return Task.FromResult(new AiResult<ParsedMeal>(AiOutcome.Ok, new ParsedMeal { MealType = "lunch", Items = items }));
+        return (new AiResult<ParsedMeal>(AiOutcome.Ok, new ParsedMeal { MealType = "lunch", Items = items }));
     }
 
-    public Task<AiResult<ParsedMeal>> AnalyzePhotoAsync(byte[] image, string mediaType, string language, CancellationToken ct)
+    public async Task<AiResult<ParsedMeal>> AnalyzePhotoAsync(byte[] image, string mediaType, string language, CancellationToken ct)
     {
+        Interlocked.Increment(ref calls);
+        if (Delay > TimeSpan.Zero) await Task.Delay(Delay, ct);
+        if (FailWith is { } fail) return new AiResult<ParsedMeal>(fail, null);
         LastImage = image;
-        return Task.FromResult(new AiResult<ParsedMeal>(AiOutcome.Ok, new ParsedMeal
+        return (new AiResult<ParsedMeal>(AiOutcome.Ok, new ParsedMeal
         {
             Items =
             [
@@ -141,12 +160,25 @@ public sealed class FakeCoach : ICoachModelClient
 {
     public string? LastSystemPrompt { get; private set; }
     public IReadOnlyList<CoachTurn>? LastConversation { get; private set; }
+    private int calls;
+    public int Calls => calls;
+
+    /// <summary>Outcome of the next replies (default Answered).</summary>
+    public CoachOutcome Outcome { get; set; } = CoachOutcome.Answered;
+
+    public const string DefaultReply = "Try Greek yogurt with banana.";
+
+    /// <summary>Text of the next answered replies. Tests that change it set it back to <see cref="DefaultReply"/>.</summary>
+    public string ReplyText { get; set; } = DefaultReply;
 
     public Task<CoachModelReply> ReplyAsync(string systemPrompt, IReadOnlyList<CoachTurn> conversation, CancellationToken ct)
     {
+        Interlocked.Increment(ref calls);
         LastSystemPrompt = systemPrompt;
         LastConversation = conversation;
-        return Task.FromResult(new CoachModelReply(CoachOutcome.Answered, "Try Greek yogurt with banana."));
+        return Task.FromResult(Outcome == CoachOutcome.Answered
+            ? new CoachModelReply(CoachOutcome.Answered, ReplyText)
+            : new CoachModelReply(Outcome, null));
     }
 }
 
@@ -199,11 +231,14 @@ public sealed class LumaApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("RateLimits:AuthPerMinute", "10000");
         builder.UseSetting("RateLimits:CoachPerMinute", "10000");
         builder.UseSetting("RateLimits:AiPerMinute", "10000");
+        builder.UseSetting("MembershipRules:FreeInteractionsPerNetworkPerDay", "1000000"); // every test client shares 127.0.0.1
         builder.UseSetting("Photos:Path", PhotoPath);
         builder.UseSetting("Photos:RunRetentionWorker", "false");
         builder.UseSetting("FoodDatasets:ImportOnStartup", "false");
         builder.UseSetting("RevenueCat:WebhookAuthorization", WebhookSecret);
-        builder.UseSetting("Membership:AllowTestActivation", "true"); // tests import small, known subsets themselves
+        builder.UseSetting("Membership:AllowTestActivation", "true");
+        builder.UseSetting("Membership:TestAccounts:0", TesterEmail);
+        builder.UseSetting("Membership:AdsEnabled", "true"); // ad rules are tested; production default is off
         builder.ConfigureServices(s =>
         {
             s.RemoveAll<TimeProvider>();
@@ -234,6 +269,53 @@ public sealed class LumaApiFactory : WebApplicationFactory<Program>
         if (healthConsent) (await client.PostAsJsonAsync("/api/consents", new { type = "HealthDataProcessing", granted = true }, Json)).EnsureSuccessStatusCode();
         if (aiConsent) (await client.PostAsJsonAsync("/api/consents", new { type = "AiCoach", granted = true }, Json)).EnsureSuccessStatusCode();
         return client;
+    }
+
+    /// <summary>Deletes the client's account, confirming with the password <see cref="NewUserAsync"/> uses.</summary>
+    public static Task<HttpResponseMessage> DeleteAccountAsync(HttpClient client, string password = "correct-horse-battery") =>
+        client.SendAsync(new HttpRequestMessage(HttpMethod.Delete, "/api/me") { Content = JsonContent.Create(new { password }) });
+
+    /// <summary>The one account allowed to use test activation in these tests.</summary>
+    public const string TesterEmail = "tester@example.test";
+
+    /// <summary>Signs in as <see cref="TesterEmail"/>, registering it the first time.</summary>
+    public async Task<HttpClient> TesterAsync()
+    {
+        var client = CreateClient();
+        var body = new { email = TesterEmail, password = "correct-horse-battery" };
+        var res = await client.PostAsJsonAsync("/api/auth/register", body, Json);
+        if (res.StatusCode == System.Net.HttpStatusCode.Conflict) res = await client.PostAsJsonAsync("/api/auth/login", body, Json);
+        res.EnsureSuccessStatusCode();
+        var auth = await res.Content.ReadFromJsonAsync<JsonElement>(Json);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.GetProperty("accessToken").GetString());
+        (await client.PostAsJsonAsync("/api/consents", new { type = "HealthDataProcessing", granted = true }, Json)).EnsureSuccessStatusCode();
+        return client;
+    }
+
+    /// <summary>Makes the client's account Premium the way production does: a RevenueCat purchase webhook.</summary>
+    public Task MakePremiumAsync(HttpClient client, int days = 7) => RevenueCatEventAsync(client, "INITIAL_PURCHASE", Clock.GetUtcNow().AddDays(days));
+
+    /// <summary>Ends the client's Premium now (RevenueCat EXPIRATION).</summary>
+    public Task EndPremiumAsync(HttpClient client) => RevenueCatEventAsync(client, "EXPIRATION", Clock.GetUtcNow());
+
+    private async Task RevenueCatEventAsync(HttpClient client, string type, DateTimeOffset expires)
+    {
+        var token = new Microsoft.IdentityModel.JsonWebTokens.JsonWebToken(client.DefaultRequestHeaders.Authorization!.Parameter);
+        var userId = token.Subject;
+        var webhook = CreateClient();
+        webhook.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", WebhookSecret);
+        var now = Clock.GetUtcNow();
+        var res = await webhook.PostAsJsonAsync("/api/webhooks/revenuecat", new
+        {
+            api_version = "1.0",
+            @event = new
+            {
+                id = Guid.NewGuid().ToString(), type, environment = "PRODUCTION", app_user_id = userId,
+                entitlement_ids = new[] { "premium" }, product_id = "luma_premium_monthly", store = "APP_STORE",
+                event_timestamp_ms = now.ToUnixTimeMilliseconds(), expiration_at_ms = expires.ToUnixTimeMilliseconds(),
+            },
+        }, Json);
+        res.EnsureSuccessStatusCode();
     }
 
     public LumaDbContext CreateDbContext() => Services.CreateScope().ServiceProvider.GetRequiredService<LumaDbContext>();

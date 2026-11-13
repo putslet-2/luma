@@ -2,6 +2,8 @@ using System.ComponentModel.DataAnnotations;
 using Luma.Infrastructure.Coach;
 using Luma.Infrastructure.Data;
 using Luma.Nutrition;
+using Luma.Nutrition.Learning;
+using Luma.Nutrition.Membership;
 using Microsoft.EntityFrameworkCore;
 
 namespace Luma.Api.Application;
@@ -15,7 +17,10 @@ public sealed record CoachRequest
     public DateOnly? Date { get; init; }
 }
 
-public sealed record CoachResponse(CoachOutcome Outcome, string Reply, CoachContext ContextUsed);
+/// <summary>An Academy lesson the coach suggested. Only ids from the catalogue get here.</summary>
+public sealed record CoachLesson(string Id, string Title, int Minutes);
+
+public sealed record CoachResponse(CoachOutcome Outcome, string Reply, CoachContext ContextUsed, IReadOnlyList<CoachLesson> Lessons);
 
 /// <summary>The validated, minimised context the coach sees. No date of birth, safety flags or weight history.</summary>
 public sealed record CoachContext(
@@ -32,7 +37,8 @@ public sealed record CoachContext(
     WeeklyReviewStatus? LatestReviewStatus,
     IReadOnlyList<string> LatestReviewExplanation,
     CoachFasting? Fasting = null,
-    CoachMacros? OfficialMacros = null);
+    CoachMacros? OfficialMacros = null,
+    ExperienceLevel ExperienceLevel = ExperienceLevel.Intermediate);
 
 /// <summary>
 /// Read-only projection of the engine's validated <see cref="MacroCalculationResult"/>. The coach may explain it and
@@ -56,7 +62,7 @@ public sealed record CoachFasting(string Protocol, int FastingHours, string Eati
 
 public sealed class CoachService(
     LumaDbContext db, ICoachModelClient model, NutritionTargetService targets, MealService meals, FastingService fasting,
-    MembershipService membership, IAuditLog audit, TimeProvider clock)
+    AiUsageService usage, IAuditLog audit, TimeProvider clock, AcademyCatalog academy)
 {
     public async Task<CoachResponse> ReplyAsync(Guid userId, CoachRequest request, string language, CancellationToken ct)
     {
@@ -64,28 +70,34 @@ public sealed class CoachService(
             throw new ApiException(403, "ai_coach_consent_required");
         if (!request.Messages[^1].FromUser)
             throw new ApiException(400, "last_message_must_be_from_user");
-        await membership.EnsureAllowedAsync(userId, Luma.Nutrition.Membership.MeteredFeature.CoachMessage, ct);
-
-        var context = await BuildContextAsync(userId, request.Date ?? DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime), language, ct);
-        var system = SystemPrompt(context);
-        var reply = await model.ReplyAsync(system, request.Messages.Select(m => new CoachTurn(m.FromUser, m.Text)).ToList(), ct);
-
-        if (reply.Outcome == CoachOutcome.Answered)
-            await membership.RecordUseAsync(userId, Luma.Nutrition.Membership.MeteredFeature.CoachMessage, ct); // unanswered messages don't count
-        audit.Record(userId, "coach.message");
-        await db.SaveChangesAsync(ct);
-
-        var text = reply.Outcome switch
+        var payload = Json.Serialize(new { request, language });
+        return await usage.RunAsync(userId, AiFeature.CoachMessage, payload, async ct =>
         {
-            CoachOutcome.Answered => reply.Text!,
-            CoachOutcome.Declined => ExplanationText.IsPortuguese(language)
-                ? "Não posso ajudar com isso aqui. Para questões de saúde, um médico ou nutricionista é a melhor opção."
-                : "I can't help with that here. For health questions, a doctor or registered dietitian is the best person to ask.",
-            _ => ExplanationText.IsPortuguese(language)
-                ? "O coach não está disponível no momento. Tente novamente mais tarde."
-                : "The coach isn't available right now. Please try again later.",
-        };
-        return new CoachResponse(reply.Outcome, text, context);
+            var context = await BuildContextAsync(userId, request.Date ?? DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime), language, ct);
+            var system = SystemPrompt(context, CoachLessonLinks.PromptList(academy, context.Language));
+            var reply = await model.ReplyAsync(system, request.Messages.Select(m => new CoachTurn(m.FromUser, m.Text)).ToList(), ct);
+            audit.Record(userId, "coach.message");
+            await db.SaveChangesAsync(ct);
+
+            var (answer, lessonIds) = reply.Outcome == CoachOutcome.Answered
+                ? CoachLessonLinks.Extract(reply.Text!, academy)
+                : ("", (IReadOnlyList<string>)[]);
+            var lessons = lessonIds.Select(id => academy.Find(id)!).Select(l => new CoachLesson(l.Id, l.Title.In(context.Language), l.Minutes)).ToList();
+            var text = reply.Outcome switch
+            {
+                CoachOutcome.Answered => answer,
+                CoachOutcome.Declined => ExplanationText.IsPortuguese(language)
+                    ? "Não posso ajudar com isso aqui. Para questões de saúde, um médico ou nutricionista é a melhor opção."
+                    : "I can't help with that here. For health questions, a doctor or registered dietitian is the best person to ask.",
+                _ => ExplanationText.IsPortuguese(language)
+                    ? "O coach não está disponível no momento. Tente novamente mais tarde."
+                    : "The coach isn't available right now. Please try again later.",
+            };
+            // Only an answered message counts; a declined or unavailable reply consumes nothing.
+            return new AiRun<CoachResponse>(new CoachResponse(reply.Outcome, text, context, lessons), reply.Outcome == CoachOutcome.Answered,
+                reply.Outcome == CoachOutcome.Declined ? AiInteractionStatus.Declined : AiInteractionStatus.Failed,
+                reply.Outcome == CoachOutcome.Declined ? "ai_declined" : "ai_unavailable");
+        }, ct);
     }
 
     public async Task<CoachContext> BuildContextAsync(Guid userId, DateOnly date, string language, CancellationToken ct)
@@ -124,10 +136,32 @@ public sealed class CoachService(
             target?.SafetyStatus ?? SafetyStatus.InsufficientData, official,
             official is null ? null : day.Totals, remaining, target?.Explanation ?? [],
             reviewResult?.Status, reviewResult is null ? [] : ExplanationText.RenderAll(reviewResult.Explanation, language), coachFasting,
-            official is not null && target?.Macros is { } macros ? CoachMacros.From(macros) : null);
+            official is not null && target?.Macros is { } macros ? CoachMacros.From(macros) : null,
+            profile.ExperienceLevel);
     }
 
-    public static string SystemPrompt(CoachContext c)
+    /// <summary>How to explain for each experience level. It changes the wording only, never targets or safety rules.</summary>
+    public static string LevelStyle(ExperienceLevel level) => level switch
+    {
+        ExperienceLevel.Beginner => """
+            EXPERIENCE LEVEL: Beginner. The user is new to nutrition. Use everyday words and short sentences. Avoid
+            jargon; if you use a word like "protein", "fibre" or "calorie", explain it in a few plain words. Prefer
+            concrete food examples and household or hand-size portions (a palm of chicken, a ladle of beans) over
+            numbers, and mention at most one or two numbers. End with one small, practical next step. When a lesson
+            fits, suggest it.
+            """,
+        ExperienceLevel.Advanced => """
+            EXPERIENCE LEVEL: Advanced. The user is comfortable with nutrition terms. You may be more concise and more
+            detailed: use grams, kcal, remaining amounts and the energy split from the context, and skip basic
+            definitions. Suggest a lesson only when it adds something.
+            """,
+        _ => """
+            EXPERIENCE LEVEL: Intermediate. Use plain language and include the key numbers (kcal, grams) when they
+            help, with a short explanation where useful.
+            """,
+    };
+
+    public static string SystemPrompt(CoachContext c, string lessonList)
     {
         var languageName = ExplanationText.IsPortuguese(c.Language) ? "Brazilian Portuguese" : "English";
         var targetRules = c.OfficialTargets is null
@@ -175,6 +209,16 @@ public sealed class CoachService(
             are approximate; tell the user to log foods using the app's food database for accurate tracking.
 
             {targetRules}
+
+            {LevelStyle(c.ExperienceLevel)}
+            The experience level changes only how you explain. It never changes the targets, the safety rules or what
+            you may suggest.
+
+            LUMA ACADEMY: these are the app's lessons, as "id: title". If one or two of them would help the user with
+            what they asked, add one final line in exactly this form, with ids from this list only:
+            LESSONS: <id>, <id>
+            Don't mention the ids anywhere else in your reply, and leave the line out when no lesson fits.
+            {lessonList}
 
             CONTEXT (validated by the backend, JSON):
             {Json.Serialize(c)}

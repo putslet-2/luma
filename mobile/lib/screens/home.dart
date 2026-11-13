@@ -13,10 +13,15 @@ import 'package:provider/provider.dart';
 import 'log_meal.dart';
 import 'quick_add.dart';
 import 'onboarding.dart';
-import 'tabs.dart';
+import 'progress.dart';
+import 'tools.dart';
+import 'home_dashboard.dart';
+import 'learn.dart';
 
 const mealTypes = ['Breakfast', 'Lunch', 'Dinner', 'Snack'];
 
+/// Home · Food · Add · Progress · Learn. "Add" opens a menu instead of a page; Coach is on Home and in that menu,
+/// Settings behind the profile button on Home.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
   @override
@@ -24,40 +29,66 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
-  int _tab = 0;
+  /// Page shown: 0 Home, 1 Food, 2 Progress, 3 Learn. The bar has "Add" in the middle, so bar index != page index.
+  int _page = 0;
+  String _system = 'Metric';
+
+  @override
+  void initState() {
+    super.initState();
+    context.api.profile().then((p) => mounted ? setState(() => _system = p['measurementSystem'] as String? ?? 'Metric') : null).catchError((_) => null);
+  }
+
+  int get _barIndex => _page < 2 ? _page : _page + 1;
+
+  void _select(int barIndex) {
+    if (barIndex == 2) {
+      showAddSheet(context, measurementSystem: _system);
+      return;
+    }
+    setState(() => _page = barIndex < 2 ? barIndex : barIndex - 1);
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     body: IndexedStack(
-      index: _tab,
+      index: _page,
       children: [
-        TodayScreen(active: _tab == 0),
-        ProgressScreen(active: _tab == 1),
-        CoachScreen(active: _tab == 2),
-        SettingsScreen(active: _tab == 3),
+        HomeScreen(active: _page == 0, onOpenFood: () => setState(() => _page = 1)),
+        FoodScreen(active: _page == 1),
+        ProgressScreen(active: _page == 2),
+        LearnScreen(active: _page == 3),
       ],
     ),
     bottomNavigationBar: NavigationBar(
-      selectedIndex: _tab,
-      onDestinationSelected: (i) => setState(() => _tab = i),
+      selectedIndex: _barIndex,
+      onDestinationSelected: _select,
       destinations: [
-        NavigationDestination(icon: const Icon(Icons.today_outlined), selectedIcon: const Icon(Icons.today), label: context.t('tabToday')),
+        NavigationDestination(icon: const Icon(Icons.home_outlined), selectedIcon: const Icon(Icons.home), label: context.t('tabHome')),
+        NavigationDestination(icon: const Icon(Icons.restaurant_outlined), selectedIcon: const Icon(Icons.restaurant), label: context.t('tabFood')),
+        NavigationDestination(
+          icon: Container(
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(color: Theme.of(context).colorScheme.primary, shape: BoxShape.circle),
+            child: Icon(Icons.add, color: Theme.of(context).colorScheme.onPrimary),
+          ),
+          label: context.t('tabAdd'),
+        ),
         NavigationDestination(icon: const Icon(Icons.trending_up), label: context.t('tabProgress')),
-        NavigationDestination(icon: const Icon(Icons.auto_awesome_outlined), selectedIcon: const Icon(Icons.auto_awesome), label: context.t('tabCoach')),
-        NavigationDestination(icon: const Icon(Icons.settings_outlined), selectedIcon: const Icon(Icons.settings), label: context.t('tabSettings')),
+        NavigationDestination(icon: const Icon(Icons.menu_book_outlined), selectedIcon: const Icon(Icons.menu_book), label: context.t('tabLearn')),
       ],
     ),
   );
 }
 
-class TodayScreen extends StatefulWidget {
-  const TodayScreen({super.key, required this.active});
+class FoodScreen extends StatefulWidget {
+  const FoodScreen({super.key, required this.active});
   final bool active;
   @override
-  State<TodayScreen> createState() => _TodayScreenState();
+  State<FoodScreen> createState() => _FoodScreenState();
 }
 
-class _TodayScreenState extends State<TodayScreen> {
+class _FoodScreenState extends State<FoodScreen> {
   final String _date = isoDate(DateTime.now());
   Dashboard? _data;
   Map<String, dynamic>? _fasting;
@@ -66,11 +97,18 @@ class _TodayScreenState extends State<TodayScreen> {
   @override
   void initState() {
     super.initState();
+    dataVersion.addListener(_load);
     _load();
   }
 
   @override
-  void didUpdateWidget(TodayScreen old) {
+  void dispose() {
+    dataVersion.removeListener(_load);
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(FoodScreen old) {
     super.didUpdateWidget(old);
     if (widget.active && !old.active) _load();
   }
@@ -101,7 +139,7 @@ class _TodayScreenState extends State<TodayScreen> {
         builder: (_) => LogMealScreen(mealType: mealType, date: _date),
       ),
     );
-    if (saved == true) await _load(); // the dashboard reflects the saved meal immediately
+    if (saved == true) dataVersion.value++; // Food and Home reflect the saved meal immediately
   }
 
   Future<void> _editItem(MealItem item) async {
@@ -110,7 +148,7 @@ class _TodayScreenState extends State<TodayScreen> {
       isScrollControlled: true,
       builder: (_) => EditItemSheet(item: item),
     );
-    if (changed == true) await _load();
+    if (changed == true) dataVersion.value++;
   }
 
   @override
@@ -131,7 +169,7 @@ class _TodayScreenState extends State<TodayScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Muted(DateFormat.MMMMEEEEd(lang).format(DateTime.parse(_date))),
-              Text(context.t('tabToday'), style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700)),
+              Text(context.t('foodDiary'), style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700)),
             ],
           ),
           if (approved)
@@ -141,33 +179,17 @@ class _TodayScreenState extends State<TodayScreen> {
                   container: true,
                   label: context.t(remaining >= 0 ? 'a11yKcalLeft' : 'a11yKcalAbove', {'n': remaining.abs()}),
                   excludeSemantics: true,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Wrap(
+                    spacing: 24,
+                    runSpacing: 8,
                     children: [
-                      Text(
-                        '${remaining.abs()}',
-                        style: theme.textTheme.displayMedium?.copyWith(color: theme.colorScheme.primary, fontWeight: FontWeight.w700),
-                      ),
-                      Muted(context.t(remaining >= 0 ? 'kcalLeft' : 'kcalAbove')),
+                      _stat(context.t('eaten'), '${data.consumed.calories.round()} kcal'),
+                      _stat(context.t('target'), '${target!.dailyCalories} kcal'),
+                      _stat(context.t(remaining >= 0 ? 'kcalLeft' : 'kcalAbove'), '${remaining.abs()}'),
                     ],
                   ),
                 ),
-                Wrap(
-                  spacing: 24,
-                  runSpacing: 8,
-                  children: [
-                    _stat(context.t('target'), '${target!.dailyCalories} kcal'),
-                    _stat(context.t('range'), '${target.minCalories}–${target.maxCalories}'),
-                    _stat(context.t('eaten'), '${data.consumed.calories.round()}'),
-                  ],
-                ),
                 if (data.withinRange) Badge2(context.t('inRange')),
-                Muted(context.t('rangeNote')),
-                NutrientBar(label: context.t('protein'), consumed: data.consumed.protein, target: target.protein),
-                NutrientBar(label: context.t('carbohydrate'), consumed: data.consumed.carbohydrate, target: target.carbohydrate),
-                NutrientBar(label: context.t('fat'), consumed: data.consumed.fat, target: target.fat),
-                NutrientBar(label: context.t('fibre'), consumed: data.consumed.fibre, target: target.fibre),
-                if (!target.macrosPrescriptive) Muted(context.t('macrosReferenceOnly')),
               ],
             )
           else if (target != null)
@@ -180,9 +202,25 @@ class _TodayScreenState extends State<TodayScreen> {
               label: Text(context.t('setUpFasting')),
               onPressed: () async {
                 await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FastingScreen()));
-                await _load();
+                dataVersion.value++;
               },
             ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                icon: const Icon(Icons.front_hand_outlined),
+                label: Text(context.t('portionGuide')),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PortionGuideScreen())),
+              ),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.compare_arrows),
+                label: Text(context.t('compareFoods')),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CompareFoodsScreen())),
+              ),
+            ],
+          ),
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
             controlAffinity: ListTileControlAffinity.leading,
@@ -190,17 +228,9 @@ class _TodayScreenState extends State<TodayScreen> {
             title: Text(context.t(data.markedComplete ? 'markedComplete' : 'markComplete')),
             onChanged: (v) async {
               await context.api.setDayComplete(_date, v ?? false);
-              await _load();
+              dataVersion.value++;
             },
           ),
-          if (data.weeklyExplanation.isNotEmpty)
-            Section(
-              soft: true,
-              children: [
-                Text(context.t('weeklyProgress'), style: theme.textTheme.titleMedium),
-                for (final e in data.weeklyExplanation) Muted(e),
-              ],
-            ),
           AdBanner(show: context.watch<Session>().showAds),
           Center(child: Muted(context.t('dataSource'))),
         ],
@@ -359,8 +389,25 @@ class _EditItemSheetState extends State<EditItemSheet> {
           FilledButton(onPressed: _save, child: Text(context.t('save'))),
           TextButton(
             onPressed: () async {
-              await context.api.deleteItem(item.id);
-              if (context.mounted) Navigator.of(context).pop(true);
+              final sure = await showDialog<bool>(
+                context: context,
+                builder: (d) => AlertDialog(
+                  scrollable: true,
+                  title: Text(d.t('removeItemTitle')),
+                  content: Text(d.t('removeItemBody', {'food': item.foodName})),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.of(d).pop(false), child: Text(d.t('cancel'))),
+                    FilledButton(onPressed: () => Navigator.of(d).pop(true), child: Text(d.t('remove'))),
+                  ],
+                ),
+              );
+              if (sure != true || !context.mounted) return;
+              try {
+                await context.api.deleteItem(item.id);
+                if (context.mounted) Navigator.of(context).pop(true);
+              } catch (_) {
+                setState(() => _error = context.session.t('genericError'));
+              }
             },
             child: Text(context.t('remove')),
           ),

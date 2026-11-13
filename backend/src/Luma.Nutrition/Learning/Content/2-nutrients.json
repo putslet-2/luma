@@ -1,0 +1,435 @@
+{
+  "id": "nutrients",
+  "order": 2,
+  "icon": "nutrients",
+  "title": {
+    "en": "Nutrients",
+    "pt-BR": "Nutrientes"
+  },
+  "summary": {
+    "en": "Protein, carbohydrates, fat, fibre and water.",
+    "pt-BR": "Proteína, carboidratos, gordura, fibras e água."
+  },
+  "lessons": [
+    {
+      "id": "nutrients-protein",
+      "minutes": 3,
+      "title": {
+        "en": "Protein",
+        "pt-BR": "Proteína"
+      },
+      "summary": {
+        "en": "Keeps you full and helps protect your muscles.",
+        "pt-BR": "Dá saciedade e ajuda a proteger os músculos."
+      },
+      "body": {
+        "en": [
+          "Protein is one of the three main nutrients that give energy. Your body uses it to build and repair muscles, skin and many other tissues.",
+          "Meals with some protein tend to keep you full for longer, which helps when you are eating a little less. While losing weight, enough protein also helps keep your muscle.",
+          "Good sources include beans, lentils, eggs, milk, yoghurt, cheese, fish, chicken, meat, tofu and nuts. Spreading protein across your meals works well."
+        ],
+        "pt-BR": [
+          "A proteína é um dos três principais nutrientes que dão energia. O corpo a usa para construir e reparar músculos, pele e muitos outros tecidos.",
+          "Refeições com alguma proteína costumam dar saciedade por mais tempo, o que ajuda quando você está comendo um pouco menos. Ao perder peso, proteína suficiente também ajuda a manter os músculos.",
+          "Boas fontes: feijão, lentilha, ovos, leite, iogurte, queijo, peixe, frango, carne, tofu e castanhas. Distribuir a proteína nas refeições funciona bem."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "Protein builds and repairs the body.",
+          "It helps you feel full and keep muscle.",
+          "Spread it across your meals."
+        ],
+        "pt-BR": [
+          "A proteína constrói e repara o corpo.",
+          "Ela ajuda a dar saciedade e manter os músculos.",
+          "Distribua nas refeições."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "Which of these is a good plant source of protein?",
+            "pt-BR": "Qual destes é uma boa fonte vegetal de proteína?"
+          },
+          "options": {
+            "en": [
+              "White rice",
+              "Beans",
+              "Apple"
+            ],
+            "pt-BR": [
+              "Arroz branco",
+              "Feijão",
+              "Maçã"
+            ]
+          },
+          "answer": 1,
+          "explanation": {
+            "en": "Beans, lentils, chickpeas and tofu are good plant proteins. Rice and beans together are a great pair.",
+            "pt-BR": "Feijão, lentilha, grão-de-bico e tofu são boas proteínas vegetais. Arroz com feijão é uma ótima dupla."
+          }
+        },
+        {
+          "question": {
+            "en": "Why does protein help while losing weight?",
+            "pt-BR": "Por que a proteína ajuda ao perder peso?"
+          },
+          "options": {
+            "en": [
+              "It has no calories",
+              "It burns fat directly",
+              "It keeps you full and helps keep muscle"
+            ],
+            "pt-BR": [
+              "Não tem calorias",
+              "Queima gordura diretamente",
+              "Dá saciedade e ajuda a manter os músculos"
+            ]
+          },
+          "answer": 2,
+          "explanation": {
+            "en": "Protein has calories like other nutrients, but it is filling and helps protect muscle.",
+            "pt-BR": "A proteína tem calorias como os outros nutrientes, mas sacia e ajuda a proteger os músculos."
+          }
+        }
+      ]
+    },
+    {
+      "id": "nutrients-carbohydrates",
+      "minutes": 3,
+      "title": {
+        "en": "Carbohydrates",
+        "pt-BR": "Carboidratos"
+      },
+      "summary": {
+        "en": "Your body's main fuel. Not the enemy.",
+        "pt-BR": "O principal combustível do corpo. Não são vilões."
+      },
+      "body": {
+        "en": [
+          "Carbohydrates are the body's main source of energy, especially for the brain and for exercise.",
+          "They are in rice, bread, pasta, potatoes, cassava, fruit, beans, milk and sugar. Whole grains, beans, fruit and vegetables also bring fibre and vitamins.",
+          "You don't need to cut carbohydrates to lose weight. What matters most is the total energy over the week and choosing less processed foods most of the time."
+        ],
+        "pt-BR": [
+          "Os carboidratos são a principal fonte de energia do corpo, principalmente para o cérebro e para o exercício.",
+          "Estão no arroz, pão, macarrão, batata, mandioca, frutas, feijão, leite e açúcar. Grãos integrais, feijão, frutas e verduras também trazem fibras e vitaminas.",
+          "Você não precisa cortar carboidratos para perder peso. O que mais importa é a energia total da semana e escolher alimentos menos processados na maior parte do tempo."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "Carbohydrates are the main fuel for brain and muscles.",
+          "Whole grains, beans and fruit bring fibre too.",
+          "Cutting them is not required to lose weight."
+        ],
+        "pt-BR": [
+          "Carboidratos são o principal combustível do cérebro e dos músculos.",
+          "Grãos integrais, feijão e frutas também trazem fibras.",
+          "Cortá-los não é necessário para perder peso."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "Do you need to cut carbohydrates to lose weight?",
+            "pt-BR": "Você precisa cortar carboidratos para perder peso?"
+          },
+          "options": {
+            "en": [
+              "No, total energy over time matters most",
+              "Yes, always",
+              "Only at night"
+            ],
+            "pt-BR": [
+              "Não, o que mais importa é a energia total ao longo do tempo",
+              "Sim, sempre",
+              "Só à noite"
+            ]
+          },
+          "answer": 0,
+          "explanation": {
+            "en": "Many eating patterns work. The energy balance over weeks is what moves your weight.",
+            "pt-BR": "Muitos padrões alimentares funcionam. O equilíbrio de energia ao longo das semanas é o que muda o peso."
+          }
+        },
+        {
+          "question": {
+            "en": "Which carbohydrate food also brings a lot of fibre?",
+            "pt-BR": "Qual alimento com carboidrato também traz muita fibra?"
+          },
+          "options": {
+            "en": [
+              "White bread",
+              "Beans",
+              "Soft drink"
+            ],
+            "pt-BR": [
+              "Pão branco",
+              "Feijão",
+              "Refrigerante"
+            ]
+          },
+          "answer": 1,
+          "explanation": {
+            "en": "Beans, lentils, oats and whole grains are rich in fibre.",
+            "pt-BR": "Feijão, lentilha, aveia e grãos integrais são ricos em fibras."
+          }
+        }
+      ]
+    },
+    {
+      "id": "nutrients-fat",
+      "minutes": 3,
+      "title": {
+        "en": "Fat",
+        "pt-BR": "Gordura"
+      },
+      "summary": {
+        "en": "Needed for vitamins and hormones. A little goes a long way.",
+        "pt-BR": "Necessária para vitaminas e hormônios. Um pouco já rende bastante."
+      },
+      "body": {
+        "en": [
+          "Fat is needed to absorb vitamins A, D, E and K and to make hormones. Some fat at each meal also adds flavour and fullness.",
+          "Fat has more than twice the energy of protein or carbohydrate per gram, so small amounts of oil, butter or nuts add up quickly.",
+          "Olive oil, other vegetable oils, nuts, seeds, avocado and fish are good choices. Measuring oil with a spoon instead of pouring helps keep track."
+        ],
+        "pt-BR": [
+          "A gordura é necessária para absorver as vitaminas A, D, E e K e para produzir hormônios. Um pouco em cada refeição também dá sabor e saciedade.",
+          "A gordura tem mais que o dobro da energia da proteína ou do carboidrato por grama, então pequenas quantidades de óleo, manteiga ou castanhas somam rápido.",
+          "Azeite, outros óleos vegetais, castanhas, sementes, abacate e peixe são boas escolhas. Medir o óleo com uma colher em vez de despejar ajuda a acompanhar."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "Fat is essential, in moderate amounts.",
+          "Oils and nuts are energy-dense.",
+          "Measure oil with a spoon."
+        ],
+        "pt-BR": [
+          "A gordura é essencial, em quantidades moderadas.",
+          "Óleos e castanhas têm muita energia.",
+          "Meça o óleo com uma colher."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "A tablespoon of oil compared with a tablespoon of cooked rice has…",
+            "pt-BR": "Uma colher de sopa de óleo, comparada a uma de arroz cozido, tem…"
+          },
+          "options": {
+            "en": [
+              "less energy",
+              "about the same energy",
+              "much more energy"
+            ],
+            "pt-BR": [
+              "menos energia",
+              "mais ou menos a mesma energia",
+              "muito mais energia"
+            ]
+          },
+          "answer": 2,
+          "explanation": {
+            "en": "A tablespoon of oil has around 100 kcal; cooked rice around 25–30 kcal.",
+            "pt-BR": "Uma colher de sopa de óleo tem cerca de 100 kcal; arroz cozido, cerca de 25–30 kcal."
+          }
+        },
+        {
+          "question": {
+            "en": "Why include some fat in meals?",
+            "pt-BR": "Por que incluir um pouco de gordura nas refeições?"
+          },
+          "options": {
+            "en": [
+              "To absorb some vitamins",
+              "It has no calories",
+              "To replace protein"
+            ],
+            "pt-BR": [
+              "Para absorver algumas vitaminas",
+              "Não tem calorias",
+              "Para substituir a proteína"
+            ]
+          },
+          "answer": 0,
+          "explanation": {
+            "en": "Vitamins A, D, E and K need fat to be absorbed.",
+            "pt-BR": "As vitaminas A, D, E e K precisam de gordura para serem absorvidas."
+          }
+        }
+      ]
+    },
+    {
+      "id": "nutrients-fibre",
+      "minutes": 3,
+      "title": {
+        "en": "Fibre",
+        "pt-BR": "Fibras"
+      },
+      "summary": {
+        "en": "Helps digestion and keeps you full.",
+        "pt-BR": "Ajuda a digestão e dá saciedade."
+      },
+      "body": {
+        "en": [
+          "Fibre is the part of plant foods your body doesn't fully digest. It helps your gut work well and makes meals more filling.",
+          "It is in vegetables, fruit, beans, lentils, oats, whole grains, nuts and seeds. Rice and beans together are a great everyday source.",
+          "If you eat more fibre than usual, increase it gradually and drink water through the day."
+        ],
+        "pt-BR": [
+          "Fibra é a parte dos alimentos vegetais que o corpo não digere totalmente. Ela ajuda o intestino a funcionar bem e deixa as refeições mais saciantes.",
+          "Está em verduras, legumes, frutas, feijão, lentilha, aveia, grãos integrais, castanhas e sementes. Arroz com feijão é uma ótima fonte do dia a dia.",
+          "Se for comer mais fibras do que o normal, aumente aos poucos e beba água ao longo do dia."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "Fibre comes from plant foods.",
+          "It helps digestion and fullness.",
+          "Increase it gradually, with water."
+        ],
+        "pt-BR": [
+          "Fibra vem de alimentos vegetais.",
+          "Ela ajuda a digestão e a saciedade.",
+          "Aumente aos poucos, com água."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "Where do you find fibre?",
+            "pt-BR": "Onde você encontra fibras?"
+          },
+          "options": {
+            "en": [
+              "Meat and fish",
+              "Vegetables, fruit and beans",
+              "Oil and butter"
+            ],
+            "pt-BR": [
+              "Carne e peixe",
+              "Verduras, frutas e feijão",
+              "Óleo e manteiga"
+            ]
+          },
+          "answer": 1,
+          "explanation": {
+            "en": "Fibre only comes from plant foods.",
+            "pt-BR": "Fibra só vem de alimentos vegetais."
+          }
+        },
+        {
+          "question": {
+            "en": "How should you add more fibre?",
+            "pt-BR": "Como você deve aumentar as fibras?"
+          },
+          "options": {
+            "en": [
+              "All at once",
+              "Only with supplements",
+              "Gradually, with water"
+            ],
+            "pt-BR": [
+              "Tudo de uma vez",
+              "Só com suplementos",
+              "Aos poucos, com água"
+            ]
+          },
+          "answer": 2,
+          "explanation": {
+            "en": "A gradual increase gives your gut time to adapt.",
+            "pt-BR": "Um aumento gradual dá tempo para o intestino se adaptar."
+          }
+        }
+      ]
+    },
+    {
+      "id": "nutrients-water",
+      "minutes": 2,
+      "title": {
+        "en": "Water and drinks",
+        "pt-BR": "Água e bebidas"
+      },
+      "summary": {
+        "en": "What to drink, and the calories drinks can hide.",
+        "pt-BR": "O que beber, e as calorias que as bebidas escondem."
+      },
+      "body": {
+        "en": [
+          "Water is the best everyday drink. How much you need depends on the weather, your activity and your food; thirst and pale urine are useful guides.",
+          "Soft drinks, juices, sweetened coffee and alcohol can add a lot of energy without making you feel full. Even 100% fruit juice is easy to drink in large amounts.",
+          "You don't need to give them up. Logging them, choosing smaller sizes and alternating with water already makes a difference."
+        ],
+        "pt-BR": [
+          "Água é a melhor bebida do dia a dia. Quanto você precisa depende do clima, da atividade e da alimentação; a sede e a urina clara são bons guias.",
+          "Refrigerantes, sucos, café adoçado e álcool podem somar muita energia sem dar saciedade. Até suco 100% de fruta é fácil de beber em grande quantidade.",
+          "Você não precisa abrir mão deles. Registrar, escolher tamanhos menores e alternar com água já faz diferença."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "Water is the best everyday drink.",
+          "Drinks can add energy without fullness.",
+          "Log drinks like food."
+        ],
+        "pt-BR": [
+          "Água é a melhor bebida do dia a dia.",
+          "Bebidas podem somar energia sem dar saciedade.",
+          "Registre as bebidas como a comida."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "Why are sweet drinks easy to overdo?",
+            "pt-BR": "Por que é fácil exagerar nas bebidas doces?"
+          },
+          "options": {
+            "en": [
+              "They don't make you feel full",
+              "They have no calories",
+              "They are always small"
+            ],
+            "pt-BR": [
+              "Não dão saciedade",
+              "Não têm calorias",
+              "São sempre pequenas"
+            ]
+          },
+          "answer": 0,
+          "explanation": {
+            "en": "Liquid energy doesn't fill you up like solid food does.",
+            "pt-BR": "A energia líquida não sacia como a comida sólida."
+          }
+        },
+        {
+          "question": {
+            "en": "A good everyday guide to drinking enough is…",
+            "pt-BR": "Um bom guia do dia a dia para beber o suficiente é…"
+          },
+          "options": {
+            "en": [
+              "exactly 4 litres for everyone",
+              "thirst and pale urine",
+              "only drinking with meals"
+            ],
+            "pt-BR": [
+              "exatamente 4 litros para todos",
+              "a sede e a urina clara",
+              "beber só nas refeições"
+            ]
+          },
+          "answer": 1,
+          "explanation": {
+            "en": "Needs vary from person to person and day to day.",
+            "pt-BR": "A necessidade varia de pessoa para pessoa e de dia para dia."
+          }
+        }
+      ]
+    }
+  ]
+}

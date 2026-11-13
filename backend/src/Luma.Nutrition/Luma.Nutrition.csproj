@@ -6,4 +6,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- Luma Academy lessons, one file per module. Loaded and validated by AcademyCatalog.LoadEmbedded(). -->
+    <EmbeddedResource Include="Learning\Content\*.json" />
+  </ItemGroup>
+
 </Project>

@@ -1,0 +1,435 @@
+{
+  "id": "basics",
+  "order": 1,
+  "icon": "bolt",
+  "title": {
+    "en": "Energy basics",
+    "pt-BR": "O básico da energia"
+  },
+  "summary": {
+    "en": "Calories, energy balance and how your target is set.",
+    "pt-BR": "Calorias, equilíbrio de energia e como sua meta é definida."
+  },
+  "lessons": [
+    {
+      "id": "basics-calories",
+      "minutes": 3,
+      "title": {
+        "en": "What is a calorie?",
+        "pt-BR": "O que é uma caloria?"
+      },
+      "summary": {
+        "en": "The energy in food, and why the number is an estimate.",
+        "pt-BR": "A energia dos alimentos, e por que o número é uma estimativa."
+      },
+      "body": {
+        "en": [
+          "A calorie (kcal) is a unit of energy. Food gives your body energy, and your body uses energy all day: to breathe, think, digest and move.",
+          "Protein and carbohydrate give about 4 kcal per gram, fat about 9 kcal per gram and alcohol about 7 kcal per gram. That is why a spoon of oil has more energy than a spoon of rice.",
+          "Your daily calorie target is an estimate of the energy that fits your goal. Being roughly right most days matters far more than being exact on any one day."
+        ],
+        "pt-BR": [
+          "Uma caloria (kcal) é uma unidade de energia. Os alimentos dão energia ao corpo, e o corpo usa energia o dia todo: para respirar, pensar, digerir e se mexer.",
+          "Proteína e carboidrato dão cerca de 4 kcal por grama, gordura cerca de 9 kcal por grama e álcool cerca de 7 kcal por grama. Por isso uma colher de óleo tem mais energia que uma colher de arroz.",
+          "Sua meta diária de calorias é uma estimativa da energia que combina com seu objetivo. Acertar mais ou menos na maioria dos dias importa muito mais do que ser exato em um dia só."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "A calorie is a unit of energy.",
+          "Fat has more than twice the energy of protein or carbohydrate per gram.",
+          "Roughly right, most days, is enough."
+        ],
+        "pt-BR": [
+          "Caloria é uma unidade de energia.",
+          "A gordura tem mais que o dobro da energia da proteína ou do carboidrato por grama.",
+          "Mais ou menos certo, na maioria dos dias, já basta."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "Which gives the most energy per gram?",
+            "pt-BR": "O que dá mais energia por grama?"
+          },
+          "options": {
+            "en": [
+              "Fat",
+              "Protein",
+              "Carbohydrate"
+            ],
+            "pt-BR": [
+              "Gordura",
+              "Proteína",
+              "Carboidrato"
+            ]
+          },
+          "answer": 0,
+          "explanation": {
+            "en": "Fat gives about 9 kcal per gram; protein and carbohydrate about 4.",
+            "pt-BR": "A gordura dá cerca de 9 kcal por grama; proteína e carboidrato, cerca de 4."
+          }
+        },
+        {
+          "question": {
+            "en": "What matters most for your progress?",
+            "pt-BR": "O que mais importa para o seu progresso?"
+          },
+          "options": {
+            "en": [
+              "Hitting the exact number every day",
+              "Being roughly right most days",
+              "Never going over the target"
+            ],
+            "pt-BR": [
+              "Acertar o número exato todo dia",
+              "Acertar mais ou menos na maioria dos dias",
+              "Nunca passar da meta"
+            ]
+          },
+          "answer": 1,
+          "explanation": {
+            "en": "Targets and food values are estimates. Consistency over weeks is what counts.",
+            "pt-BR": "Metas e valores dos alimentos são estimativas. O que conta é a constância ao longo das semanas."
+          }
+        }
+      ]
+    },
+    {
+      "id": "basics-balance",
+      "minutes": 3,
+      "title": {
+        "en": "Energy in, energy out",
+        "pt-BR": "Energia que entra, energia que sai"
+      },
+      "summary": {
+        "en": "Where your body's energy goes each day.",
+        "pt-BR": "Para onde vai a energia do corpo a cada dia."
+      },
+      "body": {
+        "en": [
+          "Most of the energy you use each day keeps you alive at rest: your heart, brain, lungs and organs. This is your resting energy use, and it is the biggest part.",
+          "On top of that, you use energy to digest food and to move. Everyday movement, like walking, standing, cleaning and climbing stairs, often counts for more than exercise sessions.",
+          "When energy in and energy out are about equal over time, weight stays stable. Weight changes when one is higher than the other for weeks, not for a single day."
+        ],
+        "pt-BR": [
+          "A maior parte da energia que você usa por dia mantém o corpo funcionando em repouso: coração, cérebro, pulmões e órgãos. É o seu gasto em repouso, e é a maior parte.",
+          "Além disso, você gasta energia para digerir e para se mexer. O movimento do dia a dia, como andar, ficar em pé, limpar a casa e subir escadas, muitas vezes conta mais que o treino.",
+          "Quando a energia que entra e a que sai são parecidas ao longo do tempo, o peso fica estável. O peso muda quando uma é maior que a outra por semanas, não por um dia."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "Resting energy use is the largest part of what you burn.",
+          "Everyday movement counts, not only exercise.",
+          "Weight follows the balance over weeks."
+        ],
+        "pt-BR": [
+          "O gasto em repouso é a maior parte do que você queima.",
+          "O movimento do dia a dia conta, não só o exercício.",
+          "O peso acompanha o equilíbrio ao longo das semanas."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "What uses the most energy for most people?",
+            "pt-BR": "O que gasta mais energia para a maioria das pessoas?"
+          },
+          "options": {
+            "en": [
+              "Exercise sessions",
+              "Digesting food",
+              "Keeping the body running at rest"
+            ],
+            "pt-BR": [
+              "Os treinos",
+              "Digerir os alimentos",
+              "Manter o corpo funcionando em repouso"
+            ]
+          },
+          "answer": 2,
+          "explanation": {
+            "en": "Resting energy use is usually well over half of what you burn in a day.",
+            "pt-BR": "O gasto em repouso costuma ser bem mais da metade do que você queima no dia."
+          }
+        },
+        {
+          "question": {
+            "en": "Your weight changes mainly when…",
+            "pt-BR": "Seu peso muda principalmente quando…"
+          },
+          "options": {
+            "en": [
+              "the energy balance is off for weeks",
+              "you eat more than usual on one day",
+              "you skip one workout"
+            ],
+            "pt-BR": [
+              "o equilíbrio de energia fica diferente por semanas",
+              "você come mais que o normal em um dia",
+              "você pula um treino"
+            ]
+          },
+          "answer": 0,
+          "explanation": {
+            "en": "One day makes little difference. The pattern over weeks is what moves your weight.",
+            "pt-BR": "Um dia faz pouca diferença. O padrão ao longo das semanas é o que muda o peso."
+          }
+        }
+      ]
+    },
+    {
+      "id": "basics-target",
+      "minutes": 4,
+      "title": {
+        "en": "How your daily target is set",
+        "pt-BR": "Como sua meta diária é definida"
+      },
+      "summary": {
+        "en": "What Luma uses to calculate your numbers.",
+        "pt-BR": "O que a Luma usa para calcular seus números."
+      },
+      "body": {
+        "en": [
+          "Luma estimates your resting energy use from your age, height, weight and the calculation profile you chose, using a well-studied equation. It then multiplies it by your activity level.",
+          "For weight loss, it subtracts a moderate amount and never goes below a safe minimum. It also gives you a range, because a little above or below on any day is fine.",
+          "These are starting estimates. After a few weeks of weigh-ins and food logs, the weekly review compares what happened with what was expected, and may suggest a small change that you can accept or keep as it is."
+        ],
+        "pt-BR": [
+          "A Luma estima seu gasto em repouso a partir de idade, altura, peso e do perfil de cálculo que você escolheu, usando uma equação bem estudada. Depois multiplica pelo seu nível de atividade.",
+          "Para perder peso, ela subtrai uma quantidade moderada e nunca fica abaixo de um mínimo seguro. Ela também mostra uma faixa, porque ficar um pouco acima ou abaixo em um dia não tem problema.",
+          "São estimativas iniciais. Depois de algumas semanas de pesagens e registros, a revisão semanal compara o que aconteceu com o esperado e pode sugerir uma pequena mudança, que você aceita ou não."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "Your target comes from age, height, weight and activity.",
+          "It has a safe minimum and a flexible range.",
+          "The weekly review can fine-tune it, with your approval."
+        ],
+        "pt-BR": [
+          "Sua meta vem de idade, altura, peso e atividade.",
+          "Ela tem um mínimo seguro e uma faixa flexível.",
+          "A revisão semanal pode ajustá-la, com a sua aprovação."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "Why does Luma show a range and not only one number?",
+            "pt-BR": "Por que a Luma mostra uma faixa e não só um número?"
+          },
+          "options": {
+            "en": [
+              "Because the calculation failed",
+              "Because a little above or below on a day is fine",
+              "So you can eat as much as you like"
+            ],
+            "pt-BR": [
+              "Porque o cálculo falhou",
+              "Porque um pouco acima ou abaixo em um dia não tem problema",
+              "Para você comer quanto quiser"
+            ]
+          },
+          "answer": 1,
+          "explanation": {
+            "en": "The range reflects that estimates aren't exact and that days naturally vary.",
+            "pt-BR": "A faixa reflete que estimativas não são exatas e que os dias variam naturalmente."
+          }
+        },
+        {
+          "question": {
+            "en": "Who decides if the weekly review changes your target?",
+            "pt-BR": "Quem decide se a revisão semanal muda sua meta?"
+          },
+          "options": {
+            "en": [
+              "Luma changes it automatically",
+              "Nobody, it never changes",
+              "You do"
+            ],
+            "pt-BR": [
+              "A Luma muda automaticamente",
+              "Ninguém, ela nunca muda",
+              "Você"
+            ]
+          },
+          "answer": 2,
+          "explanation": {
+            "en": "Luma only proposes a change. Your target changes only if you accept it.",
+            "pt-BR": "A Luma só propõe a mudança. Sua meta só muda se você aceitar."
+          }
+        }
+      ]
+    },
+    {
+      "id": "basics-deficit",
+      "minutes": 3,
+      "title": {
+        "en": "How weight loss works",
+        "pt-BR": "Como funciona a perda de peso"
+      },
+      "summary": {
+        "en": "A small, steady energy gap, not a crash diet.",
+        "pt-BR": "Uma diferença de energia pequena e constante, não uma dieta radical."
+      },
+      "body": {
+        "en": [
+          "You lose weight when, over weeks, you take in a little less energy than you use. This gap is often called a calorie deficit.",
+          "A small deficit is easier to keep up, protects your muscles and leaves room for normal life. Very low intakes tend to increase hunger, tiredness and muscle loss, and are hard to keep.",
+          "A steady pace of around half a kilo a week is a common, sustainable goal for many adults. Some weeks will be slower, and that is normal."
+        ],
+        "pt-BR": [
+          "Você perde peso quando, ao longo de semanas, consome um pouco menos de energia do que gasta. Essa diferença costuma ser chamada de déficit calórico.",
+          "Um déficit pequeno é mais fácil de manter, protege os músculos e deixa espaço para a vida normal. Consumos muito baixos costumam aumentar a fome, o cansaço e a perda de músculo, e são difíceis de manter.",
+          "Um ritmo constante de cerca de meio quilo por semana é uma meta comum e sustentável para muitos adultos. Algumas semanas serão mais lentas, e isso é normal."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "Weight loss comes from a small energy gap over weeks.",
+          "Small deficits are easier to keep and protect muscle.",
+          "Slower weeks are part of the process."
+        ],
+        "pt-BR": [
+          "A perda de peso vem de uma pequena diferença de energia ao longo de semanas.",
+          "Déficits pequenos são mais fáceis de manter e protegem os músculos.",
+          "Semanas mais lentas fazem parte do processo."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "Why is a small deficit usually better than a big one?",
+            "pt-BR": "Por que um déficit pequeno costuma ser melhor que um grande?"
+          },
+          "options": {
+            "en": [
+              "It is easier to keep and protects muscle",
+              "It makes you lose weight faster",
+              "It needs no food logging"
+            ],
+            "pt-BR": [
+              "É mais fácil de manter e protege os músculos",
+              "Faz perder peso mais rápido",
+              "Não precisa registrar a comida"
+            ]
+          },
+          "answer": 0,
+          "explanation": {
+            "en": "Big deficits raise hunger and tiredness and are hard to keep up for long.",
+            "pt-BR": "Déficits grandes aumentam a fome e o cansaço e são difíceis de manter por muito tempo."
+          }
+        },
+        {
+          "question": {
+            "en": "A slower week means…",
+            "pt-BR": "Uma semana mais lenta significa…"
+          },
+          "options": {
+            "en": [
+              "you failed",
+              "it's a normal part of the process",
+              "you must eat much less"
+            ],
+            "pt-BR": [
+              "que você falhou",
+              "que é uma parte normal do processo",
+              "que você precisa comer muito menos"
+            ]
+          },
+          "answer": 1,
+          "explanation": {
+            "en": "Water, food in the gut and hormones hide progress for a while. Look at several weeks.",
+            "pt-BR": "Água, comida no intestino e hormônios escondem o progresso por um tempo. Olhe várias semanas."
+          }
+        }
+      ]
+    },
+    {
+      "id": "basics-estimates",
+      "minutes": 3,
+      "title": {
+        "en": "Why every number is an estimate",
+        "pt-BR": "Por que todo número é uma estimativa"
+      },
+      "summary": {
+        "en": "Labels, databases and targets are all approximate.",
+        "pt-BR": "Rótulos, tabelas e metas são todos aproximados."
+      },
+      "body": {
+        "en": [
+          "The same food can differ from one brand, harvest or recipe to another. Labels are allowed some margin, and databases list averages.",
+          "Your target is also an estimate: two people with the same age, height and weight can use different amounts of energy.",
+          "That is fine. Using the same method every day keeps your logs consistent, and your weekly trend shows whether the estimates are working for you."
+        ],
+        "pt-BR": [
+          "O mesmo alimento pode variar de uma marca, colheita ou receita para outra. Os rótulos têm uma margem permitida, e as tabelas mostram médias.",
+          "Sua meta também é uma estimativa: duas pessoas com a mesma idade, altura e peso podem gastar quantidades diferentes de energia.",
+          "Tudo bem. Usar o mesmo método todo dia deixa seus registros consistentes, e a tendência semanal mostra se as estimativas estão funcionando para você."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "Food values vary naturally.",
+          "Targets differ from person to person.",
+          "Consistency matters more than precision."
+        ],
+        "pt-BR": [
+          "Os valores dos alimentos variam naturalmente.",
+          "As metas variam de pessoa para pessoa.",
+          "Constância importa mais que precisão."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "How do you know if the estimates work for you?",
+            "pt-BR": "Como saber se as estimativas funcionam para você?"
+          },
+          "options": {
+            "en": [
+              "By one weigh-in",
+              "By how hungry you are on one day",
+              "By your weight trend over weeks"
+            ],
+            "pt-BR": [
+              "Por uma pesagem",
+              "Pela fome em um dia",
+              "Pela tendência do peso ao longo das semanas"
+            ]
+          },
+          "answer": 2,
+          "explanation": {
+            "en": "The weekly trend smooths out daily noise and shows what's really happening.",
+            "pt-BR": "A tendência semanal suaviza as variações diárias e mostra o que está acontecendo de verdade."
+          }
+        },
+        {
+          "question": {
+            "en": "If a label and the database differ a little, you should…",
+            "pt-BR": "Se o rótulo e a tabela forem um pouco diferentes, você deve…"
+          },
+          "options": {
+            "en": [
+              "pick one and use it consistently",
+              "stop logging that food",
+              "always choose the lowest number"
+            ],
+            "pt-BR": [
+              "escolher um e usar sempre",
+              "parar de registrar esse alimento",
+              "sempre escolher o menor número"
+            ]
+          },
+          "answer": 0,
+          "explanation": {
+            "en": "Small differences are normal. Consistency keeps your log useful.",
+            "pt-BR": "Pequenas diferenças são normais. A constância mantém seu registro útil."
+          }
+        }
+      ]
+    }
+  ]
+}

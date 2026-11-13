@@ -1,0 +1,435 @@
+{
+  "id": "meals",
+  "order": 3,
+  "icon": "meals",
+  "title": {
+    "en": "Building meals",
+    "pt-BR": "Montando refeições"
+  },
+  "summary": {
+    "en": "Plates, portions, processed food, snacks and eating out.",
+    "pt-BR": "Pratos, porções, alimentos processados, lanches e comer fora."
+  },
+  "lessons": [
+    {
+      "id": "meals-plate",
+      "minutes": 3,
+      "title": {
+        "en": "A balanced plate",
+        "pt-BR": "Um prato equilibrado"
+      },
+      "summary": {
+        "en": "A simple way to build a filling meal.",
+        "pt-BR": "Um jeito simples de montar uma refeição que sacia."
+      },
+      "body": {
+        "en": [
+          "A simple guide: fill about half the plate with vegetables or salad, a quarter with a protein food and a quarter with a starchy food like rice, potatoes, cassava or pasta.",
+          "Beans and lentils count as protein and fibre at the same time, which is one reason rice and beans is such a good combination.",
+          "This isn't a rule for every meal. It's a starting point that tends to make meals filling, varied and moderate in energy."
+        ],
+        "pt-BR": [
+          "Um guia simples: encha cerca de metade do prato com verduras, legumes ou salada, um quarto com um alimento proteico e um quarto com um alimento rico em amido, como arroz, batata, mandioca ou macarrão.",
+          "Feijão e lentilha contam como proteína e fibra ao mesmo tempo, um dos motivos de arroz com feijão ser uma combinação tão boa.",
+          "Não é uma regra para toda refeição. É um ponto de partida que costuma deixar as refeições saciantes, variadas e moderadas em energia."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "Half vegetables, a quarter protein, a quarter starch.",
+          "Beans give protein and fibre.",
+          "A guide, not a rule."
+        ],
+        "pt-BR": [
+          "Metade vegetais, um quarto proteína, um quarto amido.",
+          "Feijão dá proteína e fibra.",
+          "Um guia, não uma regra."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "In the balanced plate, about half is…",
+            "pt-BR": "No prato equilibrado, cerca de metade é…"
+          },
+          "options": {
+            "en": [
+              "rice or pasta",
+              "meat",
+              "vegetables or salad"
+            ],
+            "pt-BR": [
+              "arroz ou macarrão",
+              "carne",
+              "verduras, legumes ou salada"
+            ]
+          },
+          "answer": 2,
+          "explanation": {
+            "en": "Vegetables add volume, fibre and vitamins for little energy.",
+            "pt-BR": "Os vegetais dão volume, fibras e vitaminas com pouca energia."
+          }
+        },
+        {
+          "question": {
+            "en": "Rice and beans together give…",
+            "pt-BR": "Arroz com feijão juntos dão…"
+          },
+          "options": {
+            "en": [
+              "carbohydrate, protein and fibre",
+              "only carbohydrate",
+              "mostly fat"
+            ],
+            "pt-BR": [
+              "carboidrato, proteína e fibra",
+              "só carboidrato",
+              "principalmente gordura"
+            ]
+          },
+          "answer": 0,
+          "explanation": {
+            "en": "Beans add protein and fibre to the energy from rice.",
+            "pt-BR": "O feijão soma proteína e fibra à energia do arroz."
+          }
+        }
+      ]
+    },
+    {
+      "id": "meals-portions",
+      "minutes": 3,
+      "title": {
+        "en": "Portions without a scale",
+        "pt-BR": "Porções sem balança"
+      },
+      "summary": {
+        "en": "Spoons, ladles, cups and your hand.",
+        "pt-BR": "Colheres, conchas, xícaras e a sua mão."
+      },
+      "body": {
+        "en": [
+          "You don't need a kitchen scale. Household measures like spoons, ladles and cups give a good estimate, and Luma knows their weights for many foods.",
+          "Your hand is also a handy guide: a palm for a portion of meat or fish, a fist for a portion of rice or pasta, a cupped hand for nuts or dried fruit, and a thumb for oil or butter.",
+          "These are approximate. If you want more precision for a few foods, oils, nuts and cheese are the ones where weighing helps most."
+        ],
+        "pt-BR": [
+          "Você não precisa de balança. Medidas caseiras como colheres, conchas e xícaras dão uma boa estimativa, e a Luma sabe o peso delas para muitos alimentos.",
+          "A sua mão também é um guia prático: a palma para uma porção de carne ou peixe, o punho para uma porção de arroz ou macarrão, a mão em concha para castanhas ou frutas secas, e o polegar para óleo ou manteiga.",
+          "São aproximações. Se quiser mais precisão em alguns alimentos, óleos, castanhas e queijos são os que mais valem a pena pesar."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "Household measures are good enough.",
+          "Your hand is a portable portion guide.",
+          "Weigh oils, nuts and cheese if you want precision."
+        ],
+        "pt-BR": [
+          "Medidas caseiras são boas o suficiente.",
+          "Sua mão é um guia de porção portátil.",
+          "Pese óleos, castanhas e queijos se quiser precisão."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "Which hand guide fits a portion of rice?",
+            "pt-BR": "Qual guia da mão serve para uma porção de arroz?"
+          },
+          "options": {
+            "en": [
+              "A thumb",
+              "A fist",
+              "A fingertip"
+            ],
+            "pt-BR": [
+              "Um polegar",
+              "Um punho",
+              "A ponta do dedo"
+            ]
+          },
+          "answer": 1,
+          "explanation": {
+            "en": "A fist is roughly one cup, a common portion of rice or pasta.",
+            "pt-BR": "Um punho é mais ou menos uma xícara, uma porção comum de arroz ou macarrão."
+          }
+        },
+        {
+          "question": {
+            "en": "Which foods are most worth weighing?",
+            "pt-BR": "Quais alimentos mais valem a pena pesar?"
+          },
+          "options": {
+            "en": [
+              "Lettuce and cucumber",
+              "Water and tea",
+              "Oils, nuts and cheese"
+            ],
+            "pt-BR": [
+              "Alface e pepino",
+              "Água e chá",
+              "Óleos, castanhas e queijos"
+            ]
+          },
+          "answer": 2,
+          "explanation": {
+            "en": "They are energy-dense, so small errors make a bigger difference.",
+            "pt-BR": "Eles têm muita energia, então pequenos erros fazem mais diferença."
+          }
+        }
+      ]
+    },
+    {
+      "id": "meals-processed",
+      "minutes": 4,
+      "title": {
+        "en": "Fresh, processed and ultra-processed",
+        "pt-BR": "In natura, processados e ultraprocessados"
+      },
+      "summary": {
+        "en": "Base your meals on real food, most of the time.",
+        "pt-BR": "Baseie suas refeições em comida de verdade, na maior parte do tempo."
+      },
+      "body": {
+        "en": [
+          "The Brazilian dietary guidelines group foods by processing. Fresh or minimally processed foods include rice, beans, fruit, vegetables, eggs, milk and meat.",
+          "Processed foods are made by adding salt, sugar or oil to fresh foods, like cheese, bread and canned vegetables. Ultra-processed foods are industrial products such as soft drinks, packaged snacks, instant noodles and many ready meals.",
+          "Ultra-processed foods are usually easy to overeat and low in fibre. A good habit is to make fresh foods the base of your meals and keep ultra-processed foods occasional."
+        ],
+        "pt-BR": [
+          "O Guia Alimentar para a População Brasileira agrupa os alimentos pelo processamento. Alimentos in natura ou minimamente processados incluem arroz, feijão, frutas, verduras, ovos, leite e carnes.",
+          "Alimentos processados são feitos adicionando sal, açúcar ou óleo a alimentos in natura, como queijos, pães e conservas. Ultraprocessados são produtos industriais como refrigerantes, salgadinhos de pacote, macarrão instantâneo e muitas refeições prontas.",
+          "Ultraprocessados costumam ser fáceis de exagerar e pobres em fibras. Um bom hábito é fazer dos alimentos in natura a base das refeições e deixar os ultraprocessados para de vez em quando."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "Make fresh foods the base of your meals.",
+          "Ultra-processed foods are easy to overeat.",
+          "Occasional, not forbidden."
+        ],
+        "pt-BR": [
+          "Faça dos alimentos in natura a base das refeições.",
+          "Ultraprocessados são fáceis de exagerar.",
+          "De vez em quando, não proibidos."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "Which is an ultra-processed food?",
+            "pt-BR": "Qual destes é um ultraprocessado?"
+          },
+          "options": {
+            "en": [
+              "Packaged snack chips",
+              "Beans",
+              "Banana"
+            ],
+            "pt-BR": [
+              "Salgadinho de pacote",
+              "Feijão",
+              "Banana"
+            ]
+          },
+          "answer": 0,
+          "explanation": {
+            "en": "Packaged snacks are industrial products made mostly from refined ingredients and additives.",
+            "pt-BR": "Salgadinhos de pacote são produtos industriais feitos principalmente de ingredientes refinados e aditivos."
+          }
+        },
+        {
+          "question": {
+            "en": "What is a good habit with ultra-processed foods?",
+            "pt-BR": "Qual é um bom hábito com ultraprocessados?"
+          },
+          "options": {
+            "en": [
+              "Never eat them again",
+              "Keep them occasional",
+              "Eat them only at night"
+            ],
+            "pt-BR": [
+              "Nunca mais comer",
+              "Deixar para de vez em quando",
+              "Comer só à noite"
+            ]
+          },
+          "answer": 1,
+          "explanation": {
+            "en": "No food is forbidden. Making fresh foods the base is what counts.",
+            "pt-BR": "Nenhum alimento é proibido. O que conta é ter os alimentos in natura como base."
+          }
+        }
+      ]
+    },
+    {
+      "id": "meals-snacks",
+      "minutes": 2,
+      "title": {
+        "en": "Snacks that help",
+        "pt-BR": "Lanches que ajudam"
+      },
+      "summary": {
+        "en": "When snacks are useful, and what to choose.",
+        "pt-BR": "Quando os lanches são úteis, e o que escolher."
+      },
+      "body": {
+        "en": [
+          "Snacks are optional. They help if there's a long gap between meals and you arrive at the next one very hungry.",
+          "Snacks with some protein or fibre keep you fuller: fruit with yoghurt, a boiled egg, a small handful of nuts, or bread with cheese.",
+          "Eating straight from a big pack makes it easy to eat more than you meant. Serving a portion on a plate or in a bowl helps."
+        ],
+        "pt-BR": [
+          "Lanches são opcionais. Eles ajudam se há um intervalo longo entre as refeições e você chega muito faminto na próxima.",
+          "Lanches com alguma proteína ou fibra saciam mais: fruta com iogurte, um ovo cozido, um punhado pequeno de castanhas ou pão com queijo.",
+          "Comer direto de um pacote grande facilita comer mais do que você queria. Servir uma porção no prato ou numa tigela ajuda."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "Snacks are optional.",
+          "Protein or fibre makes them more filling.",
+          "Serve a portion instead of eating from the pack."
+        ],
+        "pt-BR": [
+          "Lanches são opcionais.",
+          "Proteína ou fibra deixam o lanche mais saciante.",
+          "Sirva uma porção em vez de comer do pacote."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "Which snack is likely to keep you fuller?",
+            "pt-BR": "Qual lanche tende a saciar mais?"
+          },
+          "options": {
+            "en": [
+              "A soft drink",
+              "Sweets",
+              "Fruit with yoghurt"
+            ],
+            "pt-BR": [
+              "Um refrigerante",
+              "Balas",
+              "Fruta com iogurte"
+            ]
+          },
+          "answer": 2,
+          "explanation": {
+            "en": "Fibre from fruit and protein from yoghurt make it more filling.",
+            "pt-BR": "A fibra da fruta e a proteína do iogurte deixam o lanche mais saciante."
+          }
+        },
+        {
+          "question": {
+            "en": "A simple way to avoid overeating a snack is…",
+            "pt-BR": "Um jeito simples de não exagerar no lanche é…"
+          },
+          "options": {
+            "en": [
+              "serving a portion in a bowl",
+              "eating from the big pack",
+              "eating while watching TV"
+            ],
+            "pt-BR": [
+              "servir uma porção numa tigela",
+              "comer do pacote grande",
+              "comer vendo TV"
+            ]
+          },
+          "answer": 0,
+          "explanation": {
+            "en": "A served portion makes it easy to see how much you're eating.",
+            "pt-BR": "Uma porção servida facilita ver quanto você está comendo."
+          }
+        }
+      ]
+    },
+    {
+      "id": "meals-out",
+      "minutes": 3,
+      "title": {
+        "en": "Eating out and celebrations",
+        "pt-BR": "Comer fora e comemorações"
+      },
+      "summary": {
+        "en": "Enjoy them without losing your progress.",
+        "pt-BR": "Aproveite sem perder seu progresso."
+      },
+      "body": {
+        "en": [
+          "Meals out and celebrations are part of life. One big meal doesn't undo weeks of progress.",
+          "At a buffet or per-kilo restaurant, start with salad and vegetables, add your protein and choose one or two other things you really want.",
+          "Log your best estimate and move on. The next meal is a normal meal; there's no need to skip food to make up for it."
+        ],
+        "pt-BR": [
+          "Comer fora e comemorar fazem parte da vida. Uma refeição grande não desfaz semanas de progresso.",
+          "No bufê ou restaurante por quilo, comece pela salada e pelos legumes, acrescente sua proteína e escolha uma ou duas coisas que você realmente quer.",
+          "Registre sua melhor estimativa e siga em frente. A próxima refeição é uma refeição normal; não precisa pular comida para compensar."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "One big meal doesn't undo your progress.",
+          "Start with vegetables and protein, then choose favourites.",
+          "Don't skip the next meal to compensate."
+        ],
+        "pt-BR": [
+          "Uma refeição grande não desfaz seu progresso.",
+          "Comece por vegetais e proteína, depois escolha os favoritos.",
+          "Não pule a próxima refeição para compensar."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "After a big celebration meal, you should…",
+            "pt-BR": "Depois de uma refeição grande de comemoração, você deve…"
+          },
+          "options": {
+            "en": [
+              "skip food the next day",
+              "log an estimate and eat normally next",
+              "stop logging for the week"
+            ],
+            "pt-BR": [
+              "pular refeições no dia seguinte",
+              "registrar uma estimativa e comer normalmente depois",
+              "parar de registrar na semana"
+            ]
+          },
+          "answer": 1,
+          "explanation": {
+            "en": "Skipping meals tends to lead to more hunger and overeating later.",
+            "pt-BR": "Pular refeições costuma levar a mais fome e exageros depois."
+          }
+        },
+        {
+          "question": {
+            "en": "At a buffet, a good way to start is…",
+            "pt-BR": "No bufê, um bom jeito de começar é…"
+          },
+          "options": {
+            "en": [
+              "dessert first",
+              "fried food",
+              "salad and vegetables"
+            ],
+            "pt-BR": [
+              "sobremesa primeiro",
+              "frituras",
+              "salada e legumes"
+            ]
+          },
+          "answer": 2,
+          "explanation": {
+            "en": "Vegetables fill part of the plate with few calories and lots of fibre.",
+            "pt-BR": "Os vegetais ocupam parte do prato com poucas calorias e muita fibra."
+          }
+        }
+      ]
+    }
+  ]
+}

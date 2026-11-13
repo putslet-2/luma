@@ -1,0 +1,435 @@
+{
+  "id": "progress",
+  "order": 6,
+  "icon": "show_chart",
+  "title": {
+    "en": "Understanding progress",
+    "pt-BR": "Entendendo o progresso"
+  },
+  "summary": {
+    "en": "Fluctuations, plateaus, other signs of progress and keeping it off.",
+    "pt-BR": "Oscilações, platôs, outros sinais de progresso e manter o resultado."
+  },
+  "lessons": [
+    {
+      "id": "progress-fluctuation",
+      "minutes": 3,
+      "title": {
+        "en": "Why your weight goes up and down",
+        "pt-BR": "Por que o peso sobe e desce"
+      },
+      "summary": {
+        "en": "Day-to-day changes are mostly water. Watch the trend.",
+        "pt-BR": "As mudanças do dia a dia são quase sempre água. Observe a tendência."
+      },
+      "body": {
+        "en": [
+          "Your weight can change by one or two kilos from one day to the next. Most of that is water, food still in your gut, salt, hormones and sleep, not fat.",
+          "A salty meal, a hard workout or the menstrual cycle can all make the scale go up for a few days, even when you're making progress.",
+          "That is why Luma looks at weekly averages and never judges progress from a single weigh-in."
+        ],
+        "pt-BR": [
+          "Seu peso pode mudar um ou dois quilos de um dia para o outro. A maior parte disso é água, comida ainda no intestino, sal, hormônios e sono, não gordura.",
+          "Uma refeição salgada, um treino puxado ou o ciclo menstrual podem fazer a balança subir por alguns dias, mesmo quando você está progredindo.",
+          "Por isso a Luma olha médias semanais e nunca julga o progresso por uma única pesagem."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "Daily changes are mostly water.",
+          "Salt, exercise and hormones move the scale.",
+          "Weekly averages show real progress."
+        ],
+        "pt-BR": [
+          "Mudanças diárias são quase sempre água.",
+          "Sal, exercício e hormônios mexem na balança.",
+          "Médias semanais mostram o progresso real."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "Your weight is 1 kg higher than yesterday. Most likely…",
+            "pt-BR": "Seu peso está 1 kg acima de ontem. O mais provável é…"
+          },
+          "options": {
+            "en": [
+              "you gained 1 kg of fat",
+              "your target is wrong",
+              "it's mostly water and food in your gut"
+            ],
+            "pt-BR": [
+              "que você ganhou 1 kg de gordura",
+              "que sua meta está errada",
+              "que é principalmente água e comida no intestino"
+            ]
+          },
+          "answer": 2,
+          "explanation": {
+            "en": "Gaining 1 kg of fat in a day would take thousands of extra kcal.",
+            "pt-BR": "Ganhar 1 kg de gordura em um dia exigiria milhares de kcal a mais."
+          }
+        },
+        {
+          "question": {
+            "en": "How does Luma judge your progress?",
+            "pt-BR": "Como a Luma avalia seu progresso?"
+          },
+          "options": {
+            "en": [
+              "From weekly averages",
+              "From your latest weigh-in",
+              "From your calories on one day"
+            ],
+            "pt-BR": [
+              "Pelas médias semanais",
+              "Pela última pesagem",
+              "Pelas calorias de um dia"
+            ]
+          },
+          "answer": 0,
+          "explanation": {
+            "en": "Averages smooth out the daily ups and downs.",
+            "pt-BR": "As médias suavizam os altos e baixos diários."
+          }
+        }
+      ]
+    },
+    {
+      "id": "progress-plateau",
+      "minutes": 3,
+      "title": {
+        "en": "When progress slows down",
+        "pt-BR": "Quando o progresso desacelera"
+      },
+      "summary": {
+        "en": "Plateaus are normal. What to check first.",
+        "pt-BR": "Platôs são normais. O que conferir primeiro."
+      },
+      "body": {
+        "en": [
+          "It's normal for weight loss to slow after the first weeks. Early on, part of the loss is water; later, the pace settles. A lighter body also uses a bit less energy.",
+          "If your weekly average hasn't moved for three or four weeks, check gently: have portions grown? Are oils, drinks or weekend meals being logged? Has activity dropped?",
+          "Luma's weekly review looks at your recent weeks and may suggest a small adjustment. There's no need for drastic cuts."
+        ],
+        "pt-BR": [
+          "É normal a perda de peso desacelerar depois das primeiras semanas. No começo, parte da perda é água; depois, o ritmo se acomoda. Um corpo mais leve também gasta um pouco menos de energia.",
+          "Se sua média semanal não mudou por três ou quatro semanas, confira com calma: as porções aumentaram? Óleos, bebidas e refeições do fim de semana estão sendo registrados? A atividade diminuiu?",
+          "A revisão semanal da Luma olha suas últimas semanas e pode sugerir um pequeno ajuste. Não é preciso cortes drásticos."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "Slower loss after the first weeks is normal.",
+          "Check portions, oils, drinks and weekends.",
+          "Small adjustments, not drastic cuts."
+        ],
+        "pt-BR": [
+          "Perda mais lenta depois das primeiras semanas é normal.",
+          "Confira porções, óleos, bebidas e fins de semana.",
+          "Ajustes pequenos, não cortes drásticos."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "When is it worth checking for a plateau?",
+            "pt-BR": "Quando vale a pena conferir se é um platô?"
+          },
+          "options": {
+            "en": [
+              "After one day without loss",
+              "When the weekly average is flat for 3–4 weeks",
+              "Every morning"
+            ],
+            "pt-BR": [
+              "Depois de um dia sem perder",
+              "Quando a média semanal fica parada por 3–4 semanas",
+              "Toda manhã"
+            ]
+          },
+          "answer": 1,
+          "explanation": {
+            "en": "Shorter flat periods are usually just normal fluctuation.",
+            "pt-BR": "Períodos parados mais curtos costumam ser só oscilação normal."
+          }
+        },
+        {
+          "question": {
+            "en": "What is often missed when logging?",
+            "pt-BR": "O que costuma ficar de fora do registro?"
+          },
+          "options": {
+            "en": [
+              "Water",
+              "Lettuce",
+              "Oils, drinks and weekend meals"
+            ],
+            "pt-BR": [
+              "Água",
+              "Alface",
+              "Óleos, bebidas e refeições do fim de semana"
+            ]
+          },
+          "answer": 2,
+          "explanation": {
+            "en": "They're easy to forget and can add a lot of energy.",
+            "pt-BR": "São fáceis de esquecer e podem somar muita energia."
+          }
+        }
+      ]
+    },
+    {
+      "id": "progress-beyond-scale",
+      "minutes": 2,
+      "title": {
+        "en": "Progress beyond the scale",
+        "pt-BR": "Progresso além da balança"
+      },
+      "summary": {
+        "en": "Measurements, clothes, energy and habits count too.",
+        "pt-BR": "Medidas, roupas, disposição e hábitos também contam."
+      },
+      "body": {
+        "en": [
+          "The scale is only one sign of progress. Waist measurements, how clothes fit, energy, sleep, mood and fitness can improve even when the weight barely changes.",
+          "This is especially true if you've started strength exercise, which can build some muscle while you lose fat.",
+          "Habits are progress too: logging most days, eating more vegetables, walking more. These are what keep results going."
+        ],
+        "pt-BR": [
+          "A balança é só um sinal de progresso. Medida da cintura, caimento das roupas, disposição, sono, humor e condicionamento podem melhorar mesmo quando o peso quase não muda.",
+          "Isso vale principalmente se você começou exercícios de força, que podem ganhar um pouco de músculo enquanto você perde gordura.",
+          "Hábitos também são progresso: registrar na maioria dos dias, comer mais vegetais, caminhar mais. São eles que mantêm os resultados."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "The scale is one sign among many.",
+          "Measurements and clothes can show change first.",
+          "Habits are progress."
+        ],
+        "pt-BR": [
+          "A balança é um sinal entre muitos.",
+          "Medidas e roupas podem mostrar a mudança primeiro.",
+          "Hábitos são progresso."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "Which of these also shows progress?",
+            "pt-BR": "Qual destes também mostra progresso?"
+          },
+          "options": {
+            "en": [
+              "Your waist measurement",
+              "Your shoe size",
+              "The weather"
+            ],
+            "pt-BR": [
+              "A medida da cintura",
+              "O número do sapato",
+              "O clima"
+            ]
+          },
+          "answer": 0,
+          "explanation": {
+            "en": "Waist measurements often change even when the scale doesn't.",
+            "pt-BR": "A medida da cintura muitas vezes muda mesmo quando a balança não."
+          }
+        },
+        {
+          "question": {
+            "en": "Why might the scale stay flat while you get fitter?",
+            "pt-BR": "Por que a balança pode ficar parada enquanto você melhora o condicionamento?"
+          },
+          "options": {
+            "en": [
+              "Exercise always adds fat",
+              "Some muscle gain can balance fat loss",
+              "The scale is broken"
+            ],
+            "pt-BR": [
+              "Exercício sempre aumenta a gordura",
+              "Um pouco de ganho de músculo pode equilibrar a perda de gordura",
+              "A balança está quebrada"
+            ]
+          },
+          "answer": 1,
+          "explanation": {
+            "en": "Especially with strength exercise, body composition can change before weight does.",
+            "pt-BR": "Principalmente com exercício de força, a composição do corpo pode mudar antes do peso."
+          }
+        }
+      ]
+    },
+    {
+      "id": "progress-adjusting",
+      "minutes": 3,
+      "title": {
+        "en": "When Luma adjusts your target",
+        "pt-BR": "Quando a Luma ajusta sua meta"
+      },
+      "summary": {
+        "en": "How the weekly review works, and why you decide.",
+        "pt-BR": "Como a revisão semanal funciona, e por que você decide."
+      },
+      "body": {
+        "en": [
+          "Each week, Luma compares your weight trend with your logged food. It only does this when there are enough weigh-ins and logged days to be meaningful.",
+          "If progress is clearly faster or slower than expected, it may propose a small change to your daily target, with the reason explained. It never goes below a safe minimum.",
+          "You decide: accept the change or keep your current target. You can also update your profile at any time if your weight, activity or goal changes."
+        ],
+        "pt-BR": [
+          "Toda semana, a Luma compara a tendência do seu peso com a comida registrada. Ela só faz isso quando há pesagens e dias registrados suficientes para fazer sentido.",
+          "Se o progresso estiver claramente mais rápido ou mais lento que o esperado, ela pode propor uma pequena mudança na meta diária, explicando o motivo. Nunca fica abaixo de um mínimo seguro.",
+          "Você decide: aceitar a mudança ou manter a meta atual. Você também pode atualizar o perfil quando quiser, se o peso, a atividade ou o objetivo mudarem."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "The review needs enough data first.",
+          "Changes are small and explained.",
+          "You accept or keep your target."
+        ],
+        "pt-BR": [
+          "A revisão precisa de dados suficientes primeiro.",
+          "As mudanças são pequenas e explicadas.",
+          "Você aceita ou mantém sua meta."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "When does the weekly review suggest changes?",
+            "pt-BR": "Quando a revisão semanal sugere mudanças?"
+          },
+          "options": {
+            "en": [
+              "Every day",
+              "Never",
+              "When there's enough data and progress is clearly off"
+            ],
+            "pt-BR": [
+              "Todo dia",
+              "Nunca",
+              "Quando há dados suficientes e o progresso está claramente diferente"
+            ]
+          },
+          "answer": 2,
+          "explanation": {
+            "en": "Too little data could lead to wrong advice, so Luma waits.",
+            "pt-BR": "Poucos dados poderiam gerar conselhos errados, então a Luma espera."
+          }
+        },
+        {
+          "question": {
+            "en": "Can Luma lower your target below the safe minimum?",
+            "pt-BR": "A Luma pode baixar sua meta abaixo do mínimo seguro?"
+          },
+          "options": {
+            "en": [
+              "No, never",
+              "Yes, if progress is slow",
+              "Only on weekends"
+            ],
+            "pt-BR": [
+              "Não, nunca",
+              "Sim, se o progresso for lento",
+              "Só nos fins de semana"
+            ]
+          },
+          "answer": 0,
+          "explanation": {
+            "en": "The safe minimum always applies.",
+            "pt-BR": "O mínimo seguro sempre vale."
+          }
+        }
+      ]
+    },
+    {
+      "id": "progress-maintenance",
+      "minutes": 3,
+      "title": {
+        "en": "Keeping it off",
+        "pt-BR": "Mantendo o resultado"
+      },
+      "summary": {
+        "en": "What helps after you reach your goal.",
+        "pt-BR": "O que ajuda depois de atingir sua meta."
+      },
+      "body": {
+        "en": [
+          "When you reach your goal, your target moves up to maintenance: the energy that keeps your weight stable. Change your goal in your profile to recalculate it.",
+          "People who keep weight off tend to keep some of the habits that got them there: regular meals, plenty of vegetables, being active and checking their weight now and then.",
+          "Small regains are normal. Noticing them early, without guilt, makes them easy to correct."
+        ],
+        "pt-BR": [
+          "Quando você atinge sua meta, ela sobe para a manutenção: a energia que mantém o peso estável. Mude o objetivo no perfil para recalcular.",
+          "Quem mantém o peso costuma manter alguns hábitos que levaram até lá: refeições regulares, muitos vegetais, atividade física e conferir o peso de vez em quando.",
+          "Pequenos ganhos são normais. Perceber cedo, sem culpa, facilita corrigir."
+        ]
+      },
+      "keyPoints": {
+        "en": [
+          "Switch your goal to maintenance.",
+          "Keep the habits that worked.",
+          "Notice small regains early, without guilt."
+        ],
+        "pt-BR": [
+          "Mude o objetivo para manutenção.",
+          "Mantenha os hábitos que funcionaram.",
+          "Perceba pequenos ganhos cedo, sem culpa."
+        ]
+      },
+      "quiz": [
+        {
+          "question": {
+            "en": "After reaching your goal, your target should…",
+            "pt-BR": "Depois de atingir sua meta, sua meta de calorias deve…"
+          },
+          "options": {
+            "en": [
+              "stay at the weight-loss level forever",
+              "move up to maintenance",
+              "drop further"
+            ],
+            "pt-BR": [
+              "ficar no nível de perda para sempre",
+              "subir para a manutenção",
+              "baixar mais"
+            ]
+          },
+          "answer": 1,
+          "explanation": {
+            "en": "Maintenance keeps your weight stable; change your goal in your profile.",
+            "pt-BR": "A manutenção mantém o peso estável; mude o objetivo no seu perfil."
+          }
+        },
+        {
+          "question": {
+            "en": "What helps keep weight off?",
+            "pt-BR": "O que ajuda a manter o peso?"
+          },
+          "options": {
+            "en": [
+              "Stopping all healthy habits",
+              "Never weighing again",
+              "Keeping the habits that worked"
+            ],
+            "pt-BR": [
+              "Parar todos os hábitos saudáveis",
+              "Nunca mais se pesar",
+              "Manter os hábitos que funcionaram"
+            ]
+          },
+          "answer": 2,
+          "explanation": {
+            "en": "The habits that brought results are what keep them.",
+            "pt-BR": "Os hábitos que trouxeram resultados são os que os mantêm."
+          }
+        }
+      ]
+    }
+  ]
+}
