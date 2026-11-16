@@ -1,7 +1,10 @@
 import '../api/models.dart';
 
 /// The one gentle suggestion shown on Home. Each value has `next_<name>` and `next_<name>_why` strings.
-enum NextAction { logBreakfast, logLunch, logDinner, logFirstMeal, addProtein, weighIn, moveABit, reviewDay, onTrack, checkTargets }
+enum NextAction { welcomeBack, logBreakfast, logLunch, logDinner, logFirstMeal, addProtein, weighIn, moveABit, reviewDay, onTrack, checkTargets }
+
+/// After this many days without food logged, Home says "welcome back" instead of a plain meal reminder.
+const welcomeBackAfterDays = 3;
 
 /// Weigh-ins are suggested at most once a week: a daily number mostly shows water, not progress.
 const weighInEveryDays = 7;
@@ -10,6 +13,7 @@ const weighInEveryDays = 7;
 ///
 /// Rules, in order:
 /// - Without approved targets, the person is pointed to them (food suggestions would not make sense).
+/// - Back after 3+ days without logging and nothing logged yet today: a warm welcome back. Missed days are never counted.
 /// - The meal that fits the time of day, when it is not logged yet.
 /// - Protein below half its target late in the day, once something is logged.
 /// - A weigh-in in the morning, only when the last one is a week old or there is none.
@@ -25,6 +29,9 @@ NextAction nextAction({required Dashboard data, required DateTime now}) {
   final hour = now.hour;
   final mealsLogged = data.meals.where((m) => m.items.isNotEmpty).length;
 
+  final away = _daysSince(home.lastMealDate, now);
+  if (mealsLogged == 0 && away != null && away >= welcomeBackAfterDays) return NextAction.welcomeBack;
+
   if (hour >= 5 && hour < 11 && !logged('Breakfast')) return NextAction.logBreakfast;
   if (hour >= 11 && hour < 15 && !logged('Lunch')) return mealsLogged == 0 ? NextAction.logFirstMeal : NextAction.logLunch;
   if (hour >= 18 && hour < 22 && !logged('Dinner')) return mealsLogged == 0 ? NextAction.logFirstMeal : NextAction.logDinner;
@@ -37,6 +44,12 @@ NextAction nextAction({required Dashboard data, required DateTime now}) {
   if (hour >= 15 && hour < 20 && !home.activityLoggedToday) return NextAction.moveABit;
   if (hour >= 20 && !data.markedComplete) return NextAction.reviewDay;
   return NextAction.onTrack;
+}
+
+int? _daysSince(String? date, DateTime now) {
+  final d = date == null ? null : DateTime.tryParse(date);
+  if (d == null) return null;
+  return DateTime(now.year, now.month, now.day).difference(DateTime(d.year, d.month, d.day)).inDays;
 }
 
 bool _weighInDue(String? latestDate, DateTime now) {

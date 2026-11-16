@@ -13,6 +13,7 @@ import 'package:luma/screens/home_dashboard.dart';
 import 'package:luma/screens/onboarding.dart';
 import 'package:luma/screens/tabs.dart';
 import 'package:luma/state/session.dart';
+import 'package:luma/ui/widgets.dart';
 import 'package:provider/provider.dart';
 
 import 'academy_fixture.dart';
@@ -54,6 +55,7 @@ Map<String, dynamic> dashboardJson({
   bool activity = false,
   int activityMinutes = 0,
   double? trend,
+  String? lastMealDate,
 }) => {
   'target': target,
   'consumed': {'calories': kcal, 'proteinGrams': protein, 'carbohydrateGrams': carbs, 'fatGrams': fat, 'fibreGrams': fibre},
@@ -69,6 +71,7 @@ Map<String, dynamic> dashboardJson({
     'mealsLoggedToday': meals.length,
     'activityMinutesToday': activityMinutes,
     'activityLoggedToday': activity,
+    'lastMealDate': lastMealDate,
   },
 };
 
@@ -80,7 +83,9 @@ Dashboard dash({
   String? latestDate,
   bool weighedToday = false,
   bool activity = false,
+  String? lastMealDate,
 }) => Dashboard.fromJson(dashboardJson(
+  lastMealDate: lastMealDate,
   meals: meals,
   target: target,
   protein: protein,
@@ -139,6 +144,13 @@ void main() {
       expect(nextAction(data: dash(meals: meals, protein: 80, complete: true), now: at(21)), NextAction.onTrack);
     });
 
+    test('welcomes the person back after 3+ days without meals, never counting missed days', () {
+      expect(nextAction(data: dash(lastMealDate: '2026-11-10'), now: at(9)), NextAction.welcomeBack);
+      expect(nextAction(data: dash(lastMealDate: '2026-11-11'), now: at(9)), NextAction.logBreakfast);
+      expect(nextAction(data: dash(lastMealDate: '2026-11-01', meals: [meal('Breakfast', 300)]), now: at(9)), isNot(NextAction.welcomeBack));
+      expect(nextAction(data: dash(), now: at(9)), NextAction.logBreakfast); // brand-new account: nothing to come back to
+    });
+
     test('a meal with no items does not count as logged', () {
       final empty = {...meal('Breakfast', 0), 'items': <Object>[]};
       expect(nextAction(data: dash(meals: [empty]), now: at(8)), NextAction.logBreakfast);
@@ -172,6 +184,7 @@ void main() {
   final requests = <http.Request>[];
   late Map<String, dynamic> dashboard;
   late FakeAcademy academy;
+  var weightResponse = <String, dynamic>{};
 
   Session session() => Session(Api(client: MockClient((req) async {
     requests.add(req);
@@ -184,6 +197,7 @@ void main() {
         {'type': 'HealthDataProcessing', 'granted': true},
       ],
       '/api/fasting' => {'eligibility': 'NotEligible', 'plan': null},
+      '/api/weight-entries' => weightResponse,
       _ => <String, dynamic>{},
     };
     return http.Response(jsonEncode(body), 200, headers: {'content-type': 'application/json; charset=utf-8'});
@@ -200,6 +214,7 @@ void main() {
 
   setUp(() {
     requests.clear();
+    weightResponse = {};
     dashboard = dashboardJson();
     academy = FakeAcademy();
   });
@@ -267,17 +282,48 @@ void main() {
     expect(find.text('Weighed today'), findsOneWidget);
   });
 
+  testWidgets('Home shows the healthy weight range for the age and height under the goal', (tester) async {
+    dashboard = dashboardJson();
+    (dashboard['home']['weight'] as Map)['healthyRange'] = {'minimumKg': 45, 'maximumKg': 59, 'minimumLb': 100, 'maximumLb': 131, 'olderAdult': false};
+    await pump(tester, home(9));
+    await tester.scrollUntilVisible(find.text('For your age and height, a healthy weight is about 45–59 kg.'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('75.0 kg'), findsOneWidget);
+  });
+
+  testWidgets('Home shows no range without one (no height or date of birth, or under 18)', (tester) async {
+    await pump(tester, home(9));
+    await tester.scrollUntilVisible(find.text('Your progress'.toUpperCase()), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.textContaining('a healthy weight is about'), findsNothing);
+  });
+
   group('experience level changes explanations, never numbers', () {
     for (final level in ['Beginner', 'Intermediate', 'Advanced']) {
       testWidgets(level, (tester) async {
         dashboard = dashboardJson(level: level, kcal: 600, protein: 30, carbs: 70, fat: 20, fibre: 8, meals: [meal('Breakfast', 600, protein: 30)]);
         await pump(tester, home(12));
         expect(find.text('1400'), findsOneWidget); // kcal left: identical at every level
-        expect(find.text("You've eaten 600 kcal of about 2000 kcal planned for today."), level == 'Beginner' ? findsOneWidget : findsNothing);
+        expect(find.text("You've had about 600 of the 2000 calories planned for today."), level == 'Beginner' ? findsOneWidget : findsNothing);
+        // Beginners get protein in hands, not grams, and the gram bars are folded away; Quick actions are for others.
+        expect(find.textContaining('palm-sized'), level == 'Beginner' ? findsOneWidget : findsNothing);
+        expect(find.text('See all nutrients'), level == 'Beginner' ? findsOneWidget : findsNothing);
+        expect(find.text('Quick actions'.toUpperCase()), level == 'Beginner' ? findsNothing : findsOneWidget);
         expect(find.textContaining('Energy eaten:'), level == 'Advanced' ? findsOneWidget : findsNothing);
         expect(find.textContaining('Remaining: 70 g protein · 180 g carbohydrate · 45 g fat · 20 g fibre'), level == 'Advanced' ? findsOneWidget : findsNothing);
       });
     }
+
+    testWidgets('Beginner nutrient bars open and close under "See all nutrients"', (tester) async {
+      dashboard = dashboardJson(level: 'Beginner', kcal: 600, protein: 30, carbs: 70, fat: 20, fibre: 8, meals: [meal('Breakfast', 600, protein: 30)]);
+      await pump(tester, home(12));
+      expect(find.byType(NutrientBar), findsNothing);
+      await tester.scrollUntilVisible(find.text('See all nutrients'), 200, scrollable: find.byType(Scrollable).first);
+      await tester.tap(find.text('See all nutrients'));
+      await tester.pumpAndSettle();
+      expect(find.byType(NutrientBar), findsWidgets);
+      await tester.tap(find.text('Hide nutrients'));
+      await tester.pumpAndSettle();
+      expect(find.byType(NutrientBar), findsNothing);
+    });
 
     testWidgets('advanced percentages are shares of the energy eaten', (tester) async {
       // 30 g protein = 120 kcal, 70 g carbs = 280 kcal, 20 g fat = 180 kcal; total 580.
@@ -334,6 +380,26 @@ void main() {
     await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Food')));
     await tester.pumpAndSettle();
     expect(find.text('Food diary'), findsOneWidget);
+  });
+
+  testWidgets('weighing in again the same day says it corrected the earlier weight, with Undo', (tester) async {
+    weightResponse = {'id': 'w1', 'date': isoDate(DateTime.now()), 'weightKg': 78.6, 'weightLb': 173.3, 'previousWeightKg': 87.6};
+    await pump(tester, const HomeShell());
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Add')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: find.byType(BottomSheet), matching: find.text('Record weight')));
+    await tester.pumpAndSettle();
+    expect(find.text('One weigh-in a day: saving again today corrects it.'), findsOneWidget);
+    // Cancel and Save sit side by side.
+    expect(tester.getTopLeft(find.text('Cancel')).dy, closeTo(tester.getTopLeft(find.text('Save')).dy, 4));
+    await tester.enterText(find.byType(TextField), '78,6');
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+    expect(find.text("Today's weight updated to 78.6 kg (was 87.6 kg)"), findsOneWidget);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    final undo = requests.where((r) => r.method == 'POST' && r.url.path == '/api/weight-entries').last;
+    expect(jsonDecode(undo.body), {'date': isoDate(DateTime.now()), 'weight': 87.6, 'unit': 'Metric'});
   });
 
   testWidgets('removing a logged item asks first; cancelling keeps it', (tester) async {

@@ -85,7 +85,14 @@ public sealed class NutritionCalculationService(NutritionRuleSet rules, TimeProv
         if (p.PrimaryGoal is null) missingFields.Add("primaryGoal");
         if (missingFields.Count > 0)
         {
-            explanation.Add(new("insufficient_data_for_energy_estimate", ("fields", string.Join(", ", missingFields))));
+            // The calculation profile is optional ("prefer not to say"), so it isn't listed as something the person forgot;
+            // the next sentence explains it instead. Field codes stay in MissingFields for the app.
+            var toAsk = missingFields.Where(f => f != "physiologicalCalculationProfile").ToList();
+            if (toAsk.Count > 0)
+            {
+                explanation.Add(new("insufficient_data_for_energy_estimate", ("fields", string.Join(",", toAsk))));
+            }
+
             if (p.PhysiologicalProfile is null)
             {
                 explanation.Add(new("physiological_profile_needed_for_equation"));

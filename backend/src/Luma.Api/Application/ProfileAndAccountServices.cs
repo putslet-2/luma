@@ -364,7 +364,9 @@ public sealed class ProfileService(LumaDbContext db, NutritionTargetService targ
 // ---------------------------------------------------------------- Weight / activity / wellbeing
 
 public sealed record WeightEntryRequest(DateOnly Date, [Range(0.1, 1500)] double Weight, MeasurementSystem Unit);
-public sealed record WeightEntryResponse(Guid Id, DateOnly Date, double WeightKg, double WeightLb);
+/// <param name="PreviousWeightKg">When this weigh-in replaced an earlier one on the same day, that earlier weight
+/// (so the app can offer Undo); otherwise null.</param>
+public sealed record WeightEntryResponse(Guid Id, DateOnly Date, double WeightKg, double WeightLb, double? PreviousWeightKg = null);
 public sealed record ActivityEntryRequest(DateOnly Date, [Required, StringLength(64)] string ActivityType, [Range(1, 1440)] int Minutes);
 public sealed record WellbeingEntryRequest(DateOnly Date, [Range(1, 5)] int Energy, [Range(1, 5)] int Hunger, [Range(1, 5)] int Mood);
 
@@ -374,6 +376,18 @@ public sealed class TrackingService(LumaDbContext db, NutritionRuleSet rules, IA
     {
         var kg = r.Unit == MeasurementSystem.Imperial ? UnitConversion.PoundsToKg(r.Weight) : r.Weight;
         if (kg < rules.MinimumWeightKg || kg > rules.MaximumWeightKg) throw new ApiException(400, "weight_out_of_range");
+        // One weigh-in per day: a second one that day corrects the first instead of adding to the trend.
+        var sameDay = await db.WeightEntries.Where(w => w.UserId == userId && w.Date == r.Date).OrderBy(w => w.CreatedAt).ToListAsync(ct);
+        if (sameDay.Count > 0)
+        {
+            var kept = sameDay[^1];
+            var previous = kept.WeightKg;
+            kept.WeightKg = Math.Round(kg, 3);
+            db.WeightEntries.RemoveRange(sameDay.Take(sameDay.Count - 1));
+            audit.Record(userId, "weight.replaced", nameof(WeightEntry), kept.Id);
+            await db.SaveChangesAsync(ct);
+            return ToResponse(kept) with { PreviousWeightKg = previous };
+        }
         var entry = new WeightEntry { UserId = userId, Date = r.Date, WeightKg = Math.Round(kg, 3) };
         db.WeightEntries.Add(entry);
         audit.Record(userId, "weight.added", nameof(WeightEntry), entry.Id);

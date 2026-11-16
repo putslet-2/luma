@@ -9,6 +9,7 @@ import 'package:luma/screens/ai_usage.dart';
 import 'package:luma/screens/onboarding.dart';
 import 'package:luma/screens/paywall.dart';
 import 'package:luma/state/session.dart';
+import 'package:luma/ui/widgets.dart';
 import 'package:provider/provider.dart';
 
 Map<String, dynamic> free({int used = 0}) => {
@@ -189,13 +190,18 @@ void main() {
   });
 
   group('macro styles', () {
-    ChoiceChip chip(WidgetTester tester, String label) => tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, label));
+    // Long options are rows, not chips; this reads the selected state from either.
+    ({bool selected}) chip(WidgetTester tester, String label) {
+      final row = find.widgetWithText(OptionRow, label);
+      if (row.evaluate().isNotEmpty) return (selected: tester.widget<OptionRow>(row).selected);
+      return (selected: tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, label)).selected);
+    }
 
     testWidgets('free members see the non-Balanced styles marked Premium; choosing one opens the upgrade screen', (tester) async {
       await pump(tester, session(free()), ProfileForm(onSaved: (_) {}));
       expect(find.text('Higher protein · Luma Premium'), findsOneWidget);
       expect(find.text('Lower carbohydrate · Luma Premium'), findsOneWidget);
-      expect(find.widgetWithText(ChoiceChip, 'Balanced'), findsOneWidget);
+      expect(find.widgetWithText(OptionRow, 'Balanced'), findsOneWidget);
 
       await tester.ensureVisible(find.text('Higher protein · Luma Premium'));
       await tester.tap(find.text('Higher protein · Luma Premium'));

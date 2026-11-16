@@ -276,6 +276,38 @@ public class MissingAndInvalidDataTests
         Assert.Equal(["dateOfBirth", "height", "currentWeight", "activityLevel", "primaryGoal"], r.MissingFields);
     }
 
+    [Fact]
+    public void MissingFields_AreNamedAsOnTheForm_NeverAsCodes()
+    {
+        var r = Calc(Adult(profile: null) with { HeightCm = null, DateOfBirth = null, PrimaryGoal = null });
+        var en = ExplanationText.RenderAll(r.Explanation, "en");
+        var pt = ExplanationText.RenderAll(r.Explanation, "pt-BR");
+        Assert.Contains("To estimate your energy needs, Luma still needs your date of birth, height and main goal.", en);
+        Assert.Contains("Para estimar suas necessidades de energia, a Luma ainda precisa de: data de nascimento, altura e objetivo principal.", pt);
+        foreach (var line in en.Concat(pt))
+        {
+            Assert.DoesNotContain("dateOfBirth", line);
+            Assert.DoesNotContain("physiologicalCalculationProfile", line);
+            Assert.DoesNotContain("primaryGoal", line);
+        }
+    }
+
+    [Fact]
+    public void OnlyTheOptionalProfileMissing_IsExplainedButNotListedAsMissing()
+    {
+        var r = Calc(Adult(profile: null));
+        Assert.Contains("physiologicalCalculationProfile", r.MissingFields);
+        Assert.DoesNotContain(r.Explanation, e => e.Code == "insufficient_data_for_energy_estimate");
+        Assert.Contains(r.Explanation, e => e.Code == "physiological_profile_needed_for_equation");
+    }
+
+    [Fact]
+    public void OneMissingField_HasNoListJoin()
+    {
+        var r = Calc(Adult() with { ActivityLevel = null });
+        Assert.Contains("To estimate your energy needs, Luma still needs your activity level.", ExplanationText.RenderAll(r.Explanation, "en"));
+    }
+
     [Theory]
     [InlineData(119.9, 70)]
     [InlineData(230.1, 70)]

@@ -91,7 +91,7 @@ class _QuickAddPanelState extends State<QuickAddPanel> {
         content: Text(session.t('removeFavouriteBody')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: Text(session.t('cancel'))),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(session.t('remove'))),
+          FilledButton(style: dialogAction, onPressed: () => Navigator.pop(c, true), child: Text(session.t('remove'))),
         ],
       ),
     );
@@ -262,6 +262,7 @@ Future<bool> saveFavouriteDialog(BuildContext context, Meal meal) async {
           actions: [
             TextButton(onPressed: busy ? null : () => Navigator.pop(c, false), child: Text(session.t('cancel'))),
             FilledButton(
+              style: dialogAction,
               onPressed: busy
                   ? null
                   : () async {

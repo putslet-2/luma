@@ -71,7 +71,7 @@ class _LearnScreenState extends State<LearnScreen> {
       return AppPage(
         title: context.t('academyTitle'),
         children: [
-          if (_error != null) ...[ErrorLine(_error), OutlinedButton(onPressed: _load, child: Text(context.t('retry')))] else const Center(child: CircularProgressIndicator()),
+          LoadState(error: _error, onRetry: _load),
         ],
       );
     }
@@ -113,7 +113,7 @@ class _LearnScreenState extends State<LearnScreen> {
                 Muted([if (nextModule != null) nextModule.title, context.t('minutesShort', {'n': next.minutes})].join(' · ')),
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: FilledButton(onPressed: () => _open(LessonScreen(lessonId: next.id)), child: Text(context.t('continueLearning'))),
+                  child: FilledButton(onPressed: () => _open(LessonScreen(lessonId: next.id)), child: Text(context.t(data.completedLessons == 0 ? 'startLearning' : 'continueLearning'))),
                 ),
               ],
             )
@@ -176,7 +176,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
     return Scaffold(
       appBar: AppBar(),
       body: m == null
-          ? AppPage(children: [if (_error != null) ErrorLine(_error) else const Center(child: CircularProgressIndicator())])
+          ? AppPage(children: [LoadState(error: _error)])
           : AppPage(
               title: m.title,
               children: [
@@ -276,7 +276,7 @@ class _LessonScreenState extends State<LessonScreen> {
         appBar: AppBar(),
         body: AppPage(
           children: [
-            if (_error != null) ...[ErrorLine(_error), OutlinedButton(onPressed: _load, child: Text(context.t('retry')))] else const Center(child: CircularProgressIndicator()),
+            LoadState(error: _error, onRetry: _load),
           ],
         ),
       );

@@ -1,4 +1,5 @@
 using Luma.Api.Application;
+using Luma.Nutrition;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -59,8 +60,23 @@ public sealed class ProfileController(ProfileService profiles) : ControllerBase
 }
 
 [ApiController, Route("api/nutrition"), Authorize(Policy = ConsentPolicies.HealthData)]
-public sealed class NutritionController(NutritionTargetService targets, WeeklyReviewService reviews) : ControllerBase
+public sealed class NutritionController(NutritionTargetService targets, WeeklyReviewService reviews, NutritionRuleSet rules, TimeProvider clock)
+    : ControllerBase
 {
+    /// <summary>
+    /// The healthy weight range for a height and date of birth, to guide a goal weight (the older-adult band from 60).
+    /// Sent in the body, not the address, and nothing is stored. 204 when adult ranges don't apply (under 18) or the
+    /// height is outside the plausible range.
+    /// </summary>
+    [HttpPost("healthy-weight-range")]
+    public ActionResult<HealthyWeightRange> GetHealthyWeightRange(HealthyWeightRangeRequest r)
+    {
+        var heightCm = r.HeightCm ?? (r.HeightFeet is null && r.HeightInches is null ? null : UnitConversion.FeetAndInchesToCm(r.HeightFeet ?? 0, r.HeightInches ?? 0));
+        if (heightCm is not { } h || double.IsNaN(h)) return ValidationProblem("heightCm or heightFeet/heightInches is required.");
+        var range = HealthyWeightRanges.For(h, r.DateOfBirth, DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime), rules);
+        return range is null ? NoContent() : range;
+    }
+
     [HttpGet("targets/current")]
     public async Task<ActionResult<TargetResponse>> Current(CancellationToken ct) =>
         await targets.GetCurrentAsync(User.UserId(), Request.Language(), ct) is { } t ? t : NotFound();
@@ -416,3 +432,5 @@ public sealed class PrivacyController(PrivacyService privacy, AuthService auth) 
         return NoContent();
     }
 }
+
+public sealed record HealthyWeightRangeRequest(DateOnly DateOfBirth, double? HeightCm, double? HeightFeet, double? HeightInches);

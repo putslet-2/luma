@@ -30,6 +30,7 @@ void main() {
       if (reports.handle(req) case final r?) return r;
       if (academy.handle(req) case final r?) return r;
       final (status, body) = switch (req.url.path) {
+        '/api/weight-entries' when req.method == 'POST' => (200, <String, dynamic>{'id': 'w2', 'date': '2026-11-11', 'weightKg': 79.6, 'weightLb': 175.5}),
         '/api/profile' => (200, <String, dynamic>{'measurementSystem': unit, 'safetyFlags': [], 'allergies': [], 'dietaryPreferences': []}),
         '/api/weight-entries' => (200, [
           {'id': 'w1', 'date': '2026-11-11', 'weightKg': 79.6, 'weightLb': 175.5},
@@ -85,7 +86,7 @@ void main() {
   testWidgets('Progress shows this week, the weight chart, measurements and habits from the server', (tester) async {
     await pump(tester, progress());
     expect(find.text('THIS WEEK'), findsOneWidget);
-    expect(find.text('2/3'), findsOneWidget); // days logged so far
+    expect(find.text('2 of 3'), findsOneWidget); // days logged so far
     expect(find.text('1,850'), findsOneWidget);
     expect(find.text('−0.4 kg'), findsOneWidget);
     expect(find.text('• You logged food on 2 of 3 days.'), findsOneWidget);
@@ -250,6 +251,41 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(PaywallScreen), findsOneWidget);
     expect(calls('/api/reports/monthly/pdf'), isEmpty);
+  });
+
+  testWidgets('a weigh-in can be deleted from Progress, and Undo puts it back', (tester) async {
+    await pump(tester, progress());
+    await scrollTo(tester, find.text('Recent weigh-ins'));
+    expect(find.textContaining('Typed a wrong number?'), findsOneWidget);
+    // The button names the day and the value for screen readers (British date order).
+    final delete = find.byWidgetPredicate((w) => w is IconButton && w.tooltip == 'Delete weigh-in, Wed 11 Nov, 79.6 kg');
+    await scrollTo(tester, delete);
+    await tester.tap(delete);
+    await tester.pumpAndSettle();
+    expect(calls('/api/weight-entries/w1', 'DELETE'), hasLength(1));
+    expect(find.text('Weigh-in deleted'), findsOneWidget);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(calls('/api/weight-entries', 'POST').single.body), {'date': '2026-11-11', 'weight': 79.6, 'unit': 'Metric'});
+  });
+
+  testWidgets('the check-in starts empty and saves only once all three are chosen', (tester) async {
+    await pump(tester, progress());
+    final save = find.widgetWithText(OutlinedButton, 'Save check-in');
+    await scrollTo(tester, save);
+    expect(tester.widget<OutlinedButton>(save).onPressed, isNull);
+    for (final label in ['ENERGY', 'HUNGER (5 = COMFORTABLE)', 'MOOD']) {
+      final chip = find.descendant(of: find.ancestor(of: find.text(label), matching: find.byType(Column)).first, matching: find.widgetWithText(ChoiceChip, '4'));
+      await scrollTo(tester, chip);
+      expect(tester.widget<ChoiceChip>(chip).selected, isFalse);
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+    }
+    await scrollTo(tester, save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(calls('/api/wellbeing-entries', 'POST'), hasLength(1));
+    expect(find.text('Check-in saved. Thank you.'), findsOneWidget);
   });
 
   testWidgets('older months are Premium: a clear locked message, not an error', (tester) async {

@@ -168,7 +168,7 @@ class _FastingScreenState extends State<FastingScreen> {
   Widget build(BuildContext context) {
     final o = _o;
     final theme = Theme.of(context);
-    final lang = context.session.language == 'pt-BR' ? 'pt_BR' : 'en';
+    final lang = context.session.language == 'pt-BR' ? 'pt_BR' : 'en_GB';
     return Scaffold(
       appBar: AppBar(title: Text(context.t('fasting'))),
       body: o == null

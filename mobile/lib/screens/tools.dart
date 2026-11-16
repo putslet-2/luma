@@ -37,6 +37,7 @@ class ToolLinks extends StatelessWidget {
         Label(context.t('practicalTools')),
         const SizedBox(height: 8),
         tile(Icons.front_hand_outlined, context.t('portionGuide'), context.t('portionGuideSubtitle'), const PortionGuideScreen()),
+        const SizedBox(height: LumaSpace.m), // same gap as the cards around it
         tile(Icons.compare_arrows, context.t('compareFoods'), context.t('compareFoodsSubtitle'), const CompareFoodsScreen()),
       ],
     );
@@ -78,7 +79,7 @@ class _PortionGuideScreenState extends State<PortionGuideScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(context.t('portionGuide'))),
       body: d == null
-          ? AppPage(children: [if (_error != null) ...[ErrorLine(_error), OutlinedButton(onPressed: _load, child: Text(context.t('retry')))] else const Center(child: CircularProgressIndicator())])
+          ? AppPage(children: [LoadState(error: _error, onRetry: _load)])
           : AppPage(
               children: [
                 Muted(context.t('portionGuideIntro')),
@@ -221,7 +222,7 @@ class _CompareFoodsScreenState extends State<CompareFoodsScreen> {
                 children: [
                   for (final a in amounts)
                     ChoiceChip(
-                      label: Text('${_num(context, a)} $unit'),
+                      label: ChipText('${_num(context, a)} $unit'),
                       selected: _amount == a,
                       onSelected: (_) {
                         setState(() => _amount = a);

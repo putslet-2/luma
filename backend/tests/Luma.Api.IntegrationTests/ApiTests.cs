@@ -373,6 +373,64 @@ public class PrivacyTests(LumaApiFactory api)
     }
 
     [Fact]
+    public async Task HealthyWeightRange_FollowsAgeAndHeight_AndNeedsHealthConsent()
+    {
+        var c = await api.NewUserAsync();
+        var today = api.Clock.Today;
+        var adult = await (await c.PostAsJsonAsync("/api/nutrition/healthy-weight-range", new { dateOfBirth = today.AddYears(-36), heightCm = 168 }, Json))
+            .Content.ReadFromJsonAsync<JsonElement>(Json);
+        Assert.Equal(53, adult.GetProperty("minimumKg").GetDouble());
+        Assert.Equal(70, adult.GetProperty("maximumKg").GetDouble());
+        Assert.False(adult.GetProperty("olderAdult").GetBoolean());
+
+        var older = await (await c.PostAsJsonAsync("/api/nutrition/healthy-weight-range", new { dateOfBirth = today.AddYears(-65), heightFeet = 5, heightInches = 6 }, Json))
+            .Content.ReadFromJsonAsync<JsonElement>(Json);
+        Assert.True(older.GetProperty("olderAdult").GetBoolean());
+        Assert.Equal(22, older.GetProperty("minimumBmi").GetDouble());
+
+        var teen = await c.PostAsJsonAsync("/api/nutrition/healthy-weight-range", new { dateOfBirth = today.AddYears(-16), heightCm = 168 }, Json);
+        Assert.Equal(HttpStatusCode.NoContent, teen.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/nutrition/healthy-weight-range", new { dateOfBirth = today.AddYears(-36) }, Json)).StatusCode);
+
+        // Nothing about the person was stored.
+        Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync("/api/profile")).StatusCode);
+
+        // Home shows the same range next to the goal, from the saved profile.
+        await c.PutAsJsonAsync("/api/profile", Profiles.Metric(today, heightCm: 168, age: 36), Json);
+        var weight = (await c.GetFromJsonAsync<JsonElement>($"/api/dashboard?date={today:yyyy-MM-dd}", Json)).GetProperty("home").GetProperty("weight");
+        Assert.Equal(53, weight.GetProperty("healthyRange").GetProperty("minimumKg").GetDouble());
+        Assert.Equal(70, weight.GetProperty("healthyRange").GetProperty("maximumKg").GetDouble());
+
+        var noConsent = await api.NewUserAsync(healthConsent: false);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await noConsent.PostAsJsonAsync("/api/nutrition/healthy-weight-range", new { dateOfBirth = today.AddYears(-36), heightCm = 168 }, Json)).StatusCode);
+    }
+
+    [Fact]
+    public async Task SecondWeighInOnTheSameDay_CorrectsTheFirst_AndCanBeDeleted()
+    {
+        var c = await api.NewUserAsync();
+        await c.PutAsJsonAsync("/api/profile", Profiles.Metric(api.Clock.Today), Json);
+        var first = await (await c.PostAsJsonAsync("/api/weight-entries", new { date = api.Clock.Today, weight = 87.6, unit = "Metric" }, Json)).Content.ReadFromJsonAsync<JsonElement>(Json);
+        Assert.Equal(JsonValueKind.Null, first.GetProperty("previousWeightKg").ValueKind);
+
+        var fixedEntry = await (await c.PostAsJsonAsync("/api/weight-entries", new { date = api.Clock.Today, weight = 78.6, unit = "Metric" }, Json)).Content.ReadFromJsonAsync<JsonElement>(Json);
+        Assert.Equal(87.6, fixedEntry.GetProperty("previousWeightKg").GetDouble());
+        Assert.Equal(first.GetProperty("id").GetGuid(), fixedEntry.GetProperty("id").GetGuid());
+
+        var list = await c.GetFromJsonAsync<JsonElement>("/api/weight-entries", Json);
+        Assert.Equal(1, list.GetArrayLength());
+        Assert.Equal(78.6, list[0].GetProperty("weightKg").GetDouble());
+
+        // A different day is a new entry.
+        await c.PostAsJsonAsync("/api/weight-entries", new { date = api.Clock.Today.AddDays(-1), weight = 79, unit = "Metric" }, Json);
+        Assert.Equal(2, (await c.GetFromJsonAsync<JsonElement>("/api/weight-entries", Json)).GetArrayLength());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/weight-entries/{fixedEntry.GetProperty("id").GetGuid()}")).StatusCode);
+        Assert.Equal(1, (await c.GetFromJsonAsync<JsonElement>("/api/weight-entries", Json)).GetArrayLength());
+    }
+
+    [Fact]
     public async Task Export_ThenDelete_RemovesEverything()
     {
         var c = await api.NewUserAsync();

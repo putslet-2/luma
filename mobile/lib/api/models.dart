@@ -245,7 +245,7 @@ enum ExperienceLevel {
 
 /// Start, latest and target weight in kg, from recorded weigh-ins (never invented: `latestKg` is null until one exists).
 class WeightOverview {
-  const WeightOverview({this.startKg, this.startDate, this.latestKg, this.latestDate, this.targetKg, this.trendKgPerWeek, this.weighedToday = false});
+  const WeightOverview({this.startKg, this.startDate, this.latestKg, this.latestDate, this.targetKg, this.trendKgPerWeek, this.weighedToday = false, this.healthyRange});
   WeightOverview.fromJson(Map<String, dynamic> j)
     : startKg = _d(j['startKg']),
       startDate = j['startDate'] as String?,
@@ -253,8 +253,13 @@ class WeightOverview {
       latestDate = j['latestDate'] as String?,
       targetKg = _d(j['targetKg']),
       trendKgPerWeek = _d(j['trendKgPerWeek']),
-      weighedToday = j['weighedToday'] as bool? ?? false;
+      weighedToday = j['weighedToday'] as bool? ?? false,
+      healthyRange = j['healthyRange'] is Map ? (j['healthyRange'] as Map).cast<String, dynamic>() : null;
   final double? startKg, latestKg, targetKg, trendKgPerWeek;
+
+  /// The healthy weight range for the person's age and height (`minimumKg`, `maximumKg`, `minimumLb`, `maximumLb`,
+  /// `olderAdult`); null without a date of birth and height, or under 18. Guidance only.
+  final Map<String, dynamic>? healthyRange;
   final String? startDate, latestDate;
   final bool weighedToday;
 }
@@ -273,6 +278,7 @@ class HomeContext {
     this.waterMlToday,
     this.sleepMinutesToday,
     this.stepsToday,
+    this.lastMealDate,
   });
   HomeContext.fromJson(Map<String, dynamic> j)
     : firstName = j['firstName'] as String?,
@@ -285,8 +291,12 @@ class HomeContext {
       activityLoggedToday = j['activityLoggedToday'] as bool? ?? false,
       waterMlToday = _i(j['habitsToday']?['waterMl']),
       sleepMinutesToday = _i(j['habitsToday']?['sleepMinutes']),
-      stepsToday = _i(j['habitsToday']?['steps']);
+      stepsToday = _i(j['habitsToday']?['steps']),
+      lastMealDate = j['lastMealDate'] as String?;
   final String? firstName, goal;
+
+  /// The latest day before today with food logged ("2026-11-10"), for a gentle welcome back.
+  final String? lastMealDate;
   final int? waterMlToday, sleepMinutesToday, stepsToday;
   final ExperienceLevel level;
   final String measurementSystem;

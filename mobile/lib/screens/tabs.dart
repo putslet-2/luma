@@ -134,7 +134,7 @@ class _CoachScreenState extends State<CoachScreen> {
                   for (final l in lessons)
                     ActionChip(
                       avatar: Icon(Icons.menu_book_outlined, size: 18, color: theme.colorScheme.primary),
-                      label: Text(context.t('coachLesson', {'title': l.title, 'n': l.minutes})),
+                      label: ChipText(context.t('coachLesson', {'title': l.title, 'n': l.minutes})),
                       tooltip: context.t('readLesson'),
                       onPressed: () => openLesson(context, l.id),
                     ),
@@ -206,6 +206,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() => _level = level);
     try {
       await session.api.setExperienceLevel(level.api);
+      session.level = level;
       if (mounted) setState(() => _levelMessage = session.t('levelSaved'));
     } on ApiException catch (e) {
       if (mounted) {

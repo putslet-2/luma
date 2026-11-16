@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../api/api.dart';
 import '../api/models.dart';
 import '../services/voice.dart';
+import '../state/data_version.dart';
 import '../state/session.dart';
 import '../ui/widgets.dart';
 import 'ai_usage.dart';
@@ -35,6 +36,9 @@ class _LogMealScreenState extends State<LogMealScreen> with SingleTickerProvider
   /// True once a quick add (or undo) happened, so the dashboard refreshes when this screen closes.
   bool _changed = false;
 
+  /// Starts from the time of day; the person can change it here before choosing anything.
+  late String _meal = widget.mealType;
+
   @override
   void dispose() {
     _tabs.dispose();
@@ -44,22 +48,21 @@ class _LogMealScreenState extends State<LogMealScreen> with SingleTickerProvider
   Future<void> _review(List<DraftEntry> items, {MealDraft? draft}) async {
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-        builder: (_) => ConfirmMealScreen(mealType: draft?.mealType ?? widget.mealType, date: widget.date, initial: items, draft: draft),
+        builder: (_) => ConfirmMealScreen(mealType: draft?.mealType ?? _meal, date: widget.date, initial: items, draft: draft),
       ),
     );
     // Only close this screen if it is still the one on top (guards against double pops).
     if (saved == true && mounted && (ModalRoute.of(context)?.isCurrent ?? false)) Navigator.of(context).pop(true);
   }
 
-  /// Tabs grow with the text size, and scroll sideways when large text no longer fits five across.
+  /// Tabs grow with the text size and scroll sideways, so every label is shown in full at any size.
   PreferredSizeWidget _tabBar(BuildContext context) {
-    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
     final height = 24 + 10 + MediaQuery.textScalerOf(context).scale(20) + 8; // icon + gap + one line of label + padding
     Tab tab(IconData icon, String key) => Tab(height: height < 72 ? 72 : height, icon: Icon(icon), text: context.t(key));
     return TabBar(
       controller: _tabs,
-      isScrollable: textScale > 1.25,
-      tabAlignment: textScale > 1.25 ? TabAlignment.start : null,
+      isScrollable: true,
+      tabAlignment: TabAlignment.start,
       tabs: [
         tab(Icons.history, 'modeQuick'),
         tab(Icons.search, 'modeSearch'),
@@ -79,13 +82,30 @@ class _LogMealScreenState extends State<LogMealScreen> with SingleTickerProvider
     // Its own messenger: "Added … · Undo" belongs to this screen and closes with it.
     child: ScaffoldMessenger(
       child: Scaffold(
-        appBar: AppBar(title: Text('${context.t('logMeal')} · ${context.t('Meal_${widget.mealType}')}'), bottom: _tabBar(context)),
-        body: TabBarView(
+        appBar: AppBar(title: Text(context.t('addWhatYouAte')), bottom: _tabBar(context)),
+        body: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(LumaSpace.l, LumaSpace.m, LumaSpace.l, 0),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 640),
+                  child: Choice<String>(
+                    label: context.t('whichMeal'),
+                    options: {for (final m in const ['Breakfast', 'Lunch', 'Dinner', 'Snack']) m: context.t('Meal_$m')},
+                    value: _meal,
+                    onChanged: (v) => setState(() => _meal = v),
+                  ),
+                ),
+              ),
+            ),
+            Expanded(child: TabBarView(
           controller: _tabs,
           children: [
             QuickAddPanel(
+              key: ValueKey('quick-$_meal'),
               date: widget.date,
-              mealType: widget.mealType,
+              mealType: _meal,
               onChanged: () => _changed = true,
               // Nothing logged before (e.g. a new user): start on search instead.
               onEmpty: () {
@@ -93,9 +113,11 @@ class _LogMealScreenState extends State<LogMealScreen> with SingleTickerProvider
               },
             ),
             FoodSearchPanel(onPick: (food) => _review([draftForFood(food)]), scanOnOpen: widget.mode == LogMode.scan),
-            SuggestionsPanel(date: widget.date, mealType: widget.mealType, onChanged: () => _changed = true),
+            SuggestionsPanel(key: ValueKey('ideas-$_meal'), date: widget.date, mealType: _meal, onChanged: () => _changed = true),
             _DescribePanel(onDraft: (d) => _review(d.items, draft: d)),
             _PhotoPanel(onDraft: (d) => _review(d.items, draft: d)),
+          ],
+        )),
           ],
         ),
       ),
@@ -134,7 +156,7 @@ class _FoodSearchPanelState extends State<FoodSearchPanel> {
   final _barcode = TextEditingController();
   Timer? _debounce;
   List<Food>? _results;
-  bool _loading = false;
+  bool _loading = false, _typeBarcode = false;
   String? _error;
 
   @override
@@ -216,20 +238,26 @@ class _FoodSearchPanelState extends State<FoodSearchPanel> {
       ErrorLine(_error),
       if (_loading) const LinearProgressIndicator(),
       if (_results != null && _results!.isEmpty && !_loading) Muted(context.t('noResults')),
+      if (_results?.isNotEmpty ?? false) Muted(context.t('per100Explain')),
       for (final f in _results ?? const <Food>[])
         Card(
           child: ListTile(
             onTap: () => _pick(f),
             title: Text(f.name),
-            subtitle: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (f.brand != null) Text(f.brand!),
-                const SizedBox(height: 4),
-                SourceBadge(food: f),
-              ],
+            subtitle: f.brand == null && f.isVerified
+                ? null
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (f.brand != null) Text(f.brand!),
+                      // Only foods that aren't from an official table get a badge; the others need no explanation.
+                      if (!f.isVerified) ...[const SizedBox(height: 4), SourceBadge(food: f)],
+                    ],
+                  ),
+            trailing: Text(
+              '${f.kcal?.round() ?? '–'} kcal\n${context.t('per100', {'unit': f.baseSymbol})}',
+              textAlign: TextAlign.right,
             ),
-            trailing: Text('${f.kcal?.round() ?? '–'} kcal\n/100 ${f.baseSymbol}', textAlign: TextAlign.right),
           ),
         ),
       OutlinedButton.icon(
@@ -237,20 +265,27 @@ class _FoodSearchPanelState extends State<FoodSearchPanel> {
         label: Text(context.t('scanBarcode')),
         onPressed: _scan,
       ),
-      Row(
-        children: [
-          Expanded(
-            child: TextField(
-              controller: _barcode,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(labelText: context.t('barcode')),
-              onSubmitted: (_) => _lookupBarcode(),
+      if (!_typeBarcode)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(onPressed: () => setState(() => _typeBarcode = true), child: Text(context.t('typeBarcode'))),
+        )
+      else
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _barcode,
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(labelText: context.t('barcode')),
+                onSubmitted: (_) => _lookupBarcode(),
+              ),
             ),
-          ),
-          const SizedBox(width: 8),
-          OutlinedButton(onPressed: _lookupBarcode, child: Text(context.t('lookUp'))),
-        ],
-      ),
+            const SizedBox(width: 8),
+            OutlinedButton(onPressed: _lookupBarcode, child: Text(context.t('lookUp'))),
+          ],
+        ),
       OutlinedButton.icon(
         icon: const Icon(Icons.add),
         label: Text(context.t('createFood')),
@@ -259,7 +294,7 @@ class _FoodSearchPanelState extends State<FoodSearchPanel> {
           if (f != null) widget.onPick(f);
         },
       ),
-      Muted(context.t('dataSource')),
+      if (_results?.isNotEmpty ?? false) Muted(context.t('dataSource')),
     ],
   );
 }
@@ -565,15 +600,21 @@ class _ConfirmMealScreenState extends State<ConfirmMealScreen> {
       _error = null;
     });
     try {
-      await context.api.saveMeal({
+      final session = context.session;
+      final messenger = ScaffoldMessenger.of(context);
+      final response = await context.api.saveMeal({
         'date': widget.date,
         'mealType': _mealType,
         'idempotencyKey': _idempotencyKey,
         if (widget.draft?.photoId != null) 'photoId': widget.draft!.photoId,
         'items': [for (final i in ready) i.toRequest()],
       });
+      // "Added to Breakfast: banana · 107 kcal · Undo", on the screen the person returns to.
+      final names = [for (final i in ready) i.food?.displayName ?? i.detectedName];
+      final what = names.length == 1 ? names.single : session.t('moreFoods', {'first': names.first, 'n': names.length - 1});
+      final added = [for (final id in response['addedItemIds'] as List? ?? const []) '$id'];
+      showAddedBar(messenger, session, _mealType, '$what · ${_totals.calories.round()} kcal', added, () => dataVersion.value++);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.session.t('mealSaved'))));
       if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.of(context).pop(true);
     } catch (_) {
       // Safe to retry: the same idempotency key is reused, so a save that did reach the server is not repeated.
@@ -644,11 +685,17 @@ class _ConfirmMealScreenState extends State<ConfirmMealScreen> {
   Widget build(BuildContext context) {
     final totals = _totals;
     final theme = Theme.of(context);
+    final beginner = context.session.level == ExperienceLevel.beginner;
+    final nutrients = Muted(
+      '${context.t('protein')} ${fmtNum(totals.protein, 1)} g · ${context.t('carbohydrate')} ${fmtNum(totals.carbohydrate, 1)} g · '
+      '${context.t('fat')} ${fmtNum(totals.fat, 1)} g · ${context.t('fibre')} ${fmtNum(totals.fibre, 1)} g',
+    );
     return Scaffold(
       appBar: AppBar(title: Text(context.t('reviewMeal'))),
       body: AppPage(
         children: [
           Choice<String>(
+            label: context.t('whichMeal'),
             options: {
               for (final m in const ['Breakfast', 'Lunch', 'Dinner', 'Snack']) m: context.t('Meal_$m'),
             },
@@ -661,6 +708,7 @@ class _ConfirmMealScreenState extends State<ConfirmMealScreen> {
             _DraftItemCard(
               key: ObjectKey(item),
               item: item,
+              simple: beginner,
               source: widget.draft?.source,
               onChanged: () => setState(() {}),
               onChooseFood: () => _chooseFood(item),
@@ -672,10 +720,7 @@ class _ConfirmMealScreenState extends State<ConfirmMealScreen> {
             children: [
               Label(context.t('estimatedTotals')),
               Text('${totals.calories.round()} kcal', style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
-              Muted(
-                '${context.t('protein')} ${fmtNum(totals.protein, 1)} g · ${context.t('carbohydrate')} ${fmtNum(totals.carbohydrate, 1)} g · '
-                '${context.t('fat')} ${fmtNum(totals.fat, 1)} g · ${context.t('fibre')} ${fmtNum(totals.fibre, 1)} g',
-              ),
+              if (beginner) Folded(label: context.t('nutrients'), child: nutrients) else nutrients,
               if (_items.any((i) => i.isEstimate)) Muted(context.t('photoDisclaimer')),
             ],
           ),
@@ -692,8 +737,19 @@ class _ConfirmMealScreenState extends State<ConfirmMealScreen> {
 }
 
 class _DraftItemCard extends StatefulWidget {
-  const _DraftItemCard({super.key, required this.item, required this.onChanged, required this.onChooseFood, required this.onDelete, this.source});
+  const _DraftItemCard({
+    super.key,
+    required this.item,
+    required this.onChanged,
+    required this.onChooseFood,
+    required this.onDelete,
+    this.source,
+    this.simple = false,
+  });
   final DraftEntry item;
+
+  /// Beginners see calories per food; the nutrient line is on the totals card, folded.
+  final bool simple;
   final String? source;
   final VoidCallback onChanged, onChooseFood, onDelete;
   @override
@@ -734,7 +790,7 @@ class _DraftItemCardState extends State<_DraftItemCard> {
                     spacing: 6,
                     runSpacing: 6,
                     children: [
-                      if (food != null) SourceBadge(food: food),
+                      if (food != null && !food.isVerified) SourceBadge(food: food),
                       if (item.isEstimate) Badge2(context.t('estimatedPortion'), accent: true),
                       if (item.separateDish) Badge2(context.t('separateDish'), accent: true),
                       if (item.isEstimate && item.confidence != null) Badge2(context.t('confidence_${item.confidence}'), accent: true),
@@ -791,7 +847,9 @@ class _DraftItemCardState extends State<_DraftItemCard> {
           if (item.unit == 'Portion' && item.portion == null) Muted(context.t('choosePortion'), color: theme.colorScheme.error),
           if (item.isEstimate && item.quantityMin != null && item.quantityMax != null)
             Muted(context.t('likelyRange', {'min': _fmt(item.quantityMin!), 'max': _fmt(item.quantityMax!), 'unit': food.baseSymbol})),
-          if (totals != null)
+          if (totals != null && widget.simple)
+            Text('${totals.calories.round()} kcal', style: theme.textTheme.titleMedium)
+          else if (totals != null)
             Text(
               '${totals.calories.round()} kcal · ${context.t('protein')} ${fmtNum(totals.protein, 1)} g · ${context.t('carbohydrate')} ${fmtNum(totals.carbohydrate, 1)} g · '
               '${context.t('fat')} ${fmtNum(totals.fat, 1)} g · ${context.t('fibre')} ${fmtNum(totals.fibre, 1)} g',

@@ -36,7 +36,7 @@ String fmtSleep(BuildContext context, int minutes) =>
 
 String fmtInt(BuildContext context, int v) => NumberFormat.decimalPattern(context.session.language == 'pt-BR' ? 'pt_BR' : 'en').format(v);
 
-String dateLang(BuildContext context) => context.session.language == 'pt-BR' ? 'pt_BR' : 'en';
+String dateLang(BuildContext context) => context.session.language == 'pt-BR' ? 'pt_BR' : 'en_GB';
 
 // ------------------------------------------------------------------- record dialogs
 
@@ -162,7 +162,7 @@ class _HabitsDialogState extends State<HabitsDialog> {
     ),
     actions: [
       TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(context.t('cancel'))),
-      FilledButton(onPressed: _busy ? null : _save, child: Text(context.t('save'))),
+      FilledButton(style: dialogAction, onPressed: _busy ? null : _save, child: Text(context.t('save'))),
     ],
   );
 }
@@ -234,7 +234,7 @@ class _MeasurementsDialogState extends State<MeasurementsDialog> {
     ),
     actions: [
       TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(context.t('cancel'))),
-      FilledButton(onPressed: _busy ? null : _save, child: Text(context.t('save'))),
+      FilledButton(style: dialogAction, onPressed: _busy ? null : _save, child: Text(context.t('save'))),
     ],
   );
 }
@@ -257,7 +257,9 @@ class _ProgressScreenState extends State<ProgressScreen> {
   HabitDay? _today;
   List<Map<String, dynamic>> _weights = [];
   Map<String, dynamic>? _review;
-  int _energy = 3, _hunger = 3, _mood = 3;
+  /// Empty until the person picks: a check-in is never pre-filled, so nothing is saved by accident.
+  int? _energy, _hunger, _mood;
+  String? _checkInMessage;
   String? _message, _error;
   bool _loaded = false;
 
@@ -342,6 +344,39 @@ class _ProgressScreenState extends State<ProgressScreen> {
     }
   }
 
+  /// Deletes a weigh-in straight away (a mistake shouldn't need a confirmation step) and offers Undo.
+  Future<void> _deleteWeight(Map<String, dynamic> w) async {
+    final s = context.session;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    try {
+      await s.api.deleteWeight('${w['id']}');
+    } catch (_) {
+      if (mounted) setState(() => _error = s.t('networkError'));
+      return;
+    }
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(s.t('weighInDeleted')),
+          duration: const Duration(seconds: 8),
+          persist: false,
+          action: SnackBarAction(
+            label: s.t('undo'),
+            onPressed: () async {
+              try {
+                await s.api.addWeight(w['date'] as String, (w['weightKg'] as num).toDouble(), 'Metric');
+              } catch (_) {
+                messenger.showSnackBar(SnackBar(content: Text(s.t('networkError'))));
+              }
+              dataVersion.value++;
+            },
+          ),
+        ),
+      );
+    dataVersion.value++;
+  }
+
   Future<void> _open(Widget screen) async {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
     await _load();
@@ -353,7 +388,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
       return AppPage(
         title: context.t('tabProgress'),
         children: [
-          if (_error != null) ...[ErrorLine(_error), OutlinedButton(onPressed: _load, child: Text(context.t('retry')))] else const Center(child: CircularProgressIndicator()),
+          LoadState(error: _error, onRetry: _load),
         ],
       );
     }
@@ -382,10 +417,15 @@ class _ProgressScreenState extends State<ProgressScreen> {
           _WeightCard(trend: _trend, unit: _unit, days: _days, premium: premium, onDays: _setDays),
           _MeasurementsCard(measurements: _measurements, trend: _trend, unit: _unit),
           _HabitsCard(today: _today, week: _week?.report.habits),
-          if (_review case final review?) _ReviewCard(review: review, message: _message, onDecide: _decide),
+          // The review only speaks once there is enough to go on; before that, one calm line instead of statistics.
+          if (_review case final review? when review['proposal'] != null || ((review['consistentWeeks'] as num?) ?? 0) >= 2)
+            _ReviewCard(review: review, message: _message, onDecide: _decide)
+          else if (_review != null)
+            Section(children: [Text(context.t('review'), style: theme.textTheme.titleMedium), Muted(context.t('reviewNotYet'))]),
           Section(
             children: [
               Text(context.t('checkIn'), style: theme.textTheme.titleMedium),
+              Muted(context.t('checkInHelp')),
               for (final (key, value, set) in [
                 ('energy', _energy, (int v) => _energy = v),
                 ('hunger', _hunger, (int v) => _hunger = v),
@@ -393,13 +433,35 @@ class _ProgressScreenState extends State<ProgressScreen> {
               ])
                 Choice<int>(label: context.t(key), options: {for (var i = 1; i <= 5; i++) i: '$i'}, value: value, onChanged: (v) => setState(() => set(v))),
               OutlinedButton(
-                onPressed: () async {
-                  final s = context.session;
-                  await s.api.addWellbeing(isoDate(DateTime.now()), _energy, _hunger, _mood);
-                  if (mounted) setState(() => _message = s.t('saved'));
-                },
+                onPressed: _energy == null || _hunger == null || _mood == null
+                    ? null
+                    : () async {
+                        final s = context.session;
+                        try {
+                          await s.api.addWellbeing(isoDate(DateTime.now()), _energy!, _hunger!, _mood!);
+                          if (mounted) {
+                            setState(() {
+                              _energy = _hunger = _mood = null;
+                              _checkInMessage = s.t('checkInSaved');
+                            });
+                          }
+                        } catch (_) {
+                          if (mounted) setState(() => _error = s.t('networkError'));
+                        }
+                      },
                 child: Text(context.t('saveCheckIn')),
               ),
+              if (_checkInMessage case final m?)
+                Semantics(
+                  liveRegion: true,
+                  child: Row(
+                    children: [
+                      Icon(Icons.check_circle_outline, color: theme.colorScheme.primary),
+                      const SizedBox(width: LumaSpace.s),
+                      Expanded(child: Text(m)),
+                    ],
+                  ),
+                ),
             ],
           ),
           Section(
@@ -407,12 +469,25 @@ class _ProgressScreenState extends State<ProgressScreen> {
               Text(context.t('recentWeighIns'), style: theme.textTheme.titleMedium),
               if (_weights.isEmpty) Muted(context.t('noWeighIns')),
               for (final w in _weights.reversed.take(5))
-                Row(
-                  children: [
-                    Expanded(child: Text(DateFormat.yMd(dateLang(context)).format(DateTime.parse(w['date'] as String)))),
-                    Text(fmtWeight((w['weightKg'] as num).toDouble(), _unit)),
-                  ],
+                Builder(
+                  builder: (context) {
+                    final day = DateFormat.MMMEd(dateLang(context)).format(DateTime.parse(w['date'] as String));
+                    final value = fmtWeight((w['weightKg'] as num).toDouble(), _unit);
+                    return Row(
+                      children: [
+                        Expanded(flex: 3, child: Text(day)),
+                        const SizedBox(width: LumaSpace.s),
+                        Expanded(flex: 2, child: Text(value, textAlign: TextAlign.end, style: theme.textTheme.titleSmall)),
+                        IconButton(
+                          tooltip: context.t('deleteWeighIn', {'day': day, 'value': value}),
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: () => _deleteWeight(w),
+                        ),
+                      ],
+                    );
+                  },
                 ),
+              if (_weights.isNotEmpty) Muted(context.t('weighInFixHint')),
             ],
           ),
           ErrorLine(_error),
@@ -469,7 +544,7 @@ class _WeekCard extends StatelessWidget {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            stat('${r.food.daysLogged}/${r.daysElapsed}', context.t('daysLoggedShort')),
+            stat(context.t('nOfM', {'n': r.food.daysLogged, 'm': r.daysElapsed}), context.t('daysLoggedThisWeek')),
             stat(r.food.averageCalories == null ? '—' : fmtInt(context, r.food.averageCalories!), context.t('avgKcalShort')),
             stat(r.weight.changeKg == null ? '—' : fmtWeight(r.weight.changeKg!, unit, signed: true), context.t('weightChangeShort')),
           ],
@@ -528,7 +603,7 @@ class _WeightCard extends StatelessWidget {
           children: [
             for (final d in const [30, 90, 180, 365])
               ChoiceChip(
-                label: Text(context.t('daysN', {'n': d})),
+                label: ChipText(context.t('daysN', {'n': d})),
                 avatar: d > 90 && !premium ? const Icon(Icons.lock_outline, size: 16) : null,
                 selected: days == d,
                 onSelected: (_) => onDays(d),

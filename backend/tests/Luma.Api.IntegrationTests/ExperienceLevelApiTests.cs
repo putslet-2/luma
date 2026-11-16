@@ -169,6 +169,22 @@ public class ExperienceLevelApiTests(LumaApiFactory api)
     }
 
     [Fact]
+    public async Task Dashboard_Home_GivesTheLastEarlierDayWithFood_ForAWelcomeBack()
+    {
+        var c = await api.NewUserAsync();
+        await Put(c, Profile(new { firstName = "Eva" }));
+        var today = api.Clock.Today;
+        Assert.Equal(JsonValueKind.Null, (await Home(c)).GetProperty("lastMealDate").ValueKind); // nothing logged yet
+
+        var banana = (await c.GetFromJsonAsync<JsonElement>("/api/foods/search?q=banana", Json)).EnumerateArray().First().GetProperty("id").GetGuid();
+        foreach (var day in new[] { today.AddDays(-9), today.AddDays(-4), today })
+            (await c.PostAsJsonAsync("/api/meals", new { date = day, mealType = "Lunch", items = new[] { new { foodId = banana, grams = 100 } } }, Json)).EnsureSuccessStatusCode();
+
+        // Today's own meals don't count: the question is when the person was last here before today.
+        Assert.Equal(today.AddDays(-4), DateOnly.Parse((await Home(c)).GetProperty("lastMealDate").GetString()!));
+    }
+
+    [Fact]
     public async Task Dashboard_Home_OnlyShowsTheSignedInPersonsData()
     {
         var a = await api.NewUserAsync();

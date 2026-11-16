@@ -59,7 +59,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
   Widget build(BuildContext context) {
     final session = context.session;
     final theme = Theme.of(context);
-    final lang = session.language == 'pt-BR' ? 'pt_BR' : 'en';
+    final lang = session.language == 'pt-BR' ? 'pt_BR' : 'en_GB';
     final m = session.membership;
     Widget benefit(String key) => Row(
       children: [

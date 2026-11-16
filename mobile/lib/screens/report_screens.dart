@@ -76,7 +76,7 @@ class _WeeklyReportScreenState extends State<WeeklyReportScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(context.t('weeklyReport'))),
       body: d == null
-          ? AppPage(children: [if (_error != null) ...[ErrorLine(_error), OutlinedButton(onPressed: _load, child: Text(context.t('retry')))] else const Center(child: CircularProgressIndicator())])
+          ? AppPage(children: [LoadState(error: _error, onRetry: _load)])
           : AppPage(
               children: [
                 Row(
@@ -189,7 +189,7 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
       body: _locked
           ? AppPage(children: [Muted(context.t('olderMonthsPremium')), const LockedPremium(titleKey: 'featureAdvancedReports')])
           : d == null
-          ? AppPage(children: [if (_error != null) ...[ErrorLine(_error), OutlinedButton(onPressed: _load, child: Text(context.t('retry')))] else const Center(child: CircularProgressIndicator())])
+          ? AppPage(children: [LoadState(error: _error, onRetry: _load)])
           : AppPage(
               children: [
                 if (d.report.isPartial) Muted(context.t('monthSoFar', {'n': d.report.daysElapsed})),
@@ -271,7 +271,7 @@ class _CompareMonthsScreenState extends State<CompareMonthsScreen> {
                   children: [
                     for (final m in const [3, 6, 12])
                       ChoiceChip(
-                        label: Text(context.t('monthsN', {'n': m})),
+                        label: ChipText(context.t('monthsN', {'n': m})),
                         selected: _months == m,
                         onSelected: (_) {
                           setState(() {

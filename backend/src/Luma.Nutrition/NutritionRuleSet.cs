@@ -41,6 +41,17 @@ public sealed class NutritionRuleSet
     /// <summary>A current BMI below this blocks weight loss; a target weight below it is not accepted.</summary>
     public double MinimumBmiForWeightLoss { get; set; } = 18.5;
 
+    // --- Healthy goal-weight range (guidance only; never blocks or changes a target) -----
+    /// <summary>Adults: the WHO "normal weight" BMI band (18.5–24.9).</summary>
+    public double HealthyBmiAdultMinimum { get; set; } = 18.5;
+    public double HealthyBmiAdultMaximum { get; set; } = 24.9;
+
+    /// <summary>From this age the older-adult band applies (Lipschitz 1994, used by Brazil's Ministry of Health /
+    /// SISVAN for people aged 60 and over).</summary>
+    public int OlderAdultFromAgeYears { get; set; } = 60;
+    public double HealthyBmiOlderAdultMinimum { get; set; } = 22;
+    public double HealthyBmiOlderAdultMaximum { get; set; } = 27;
+
     // --- Plausibility limits for input validation ---------------------------------
     public double MinimumHeightCm { get; set; } = 120;
     public double MaximumHeightCm { get; set; } = 230;

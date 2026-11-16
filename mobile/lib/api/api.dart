@@ -181,7 +181,15 @@ class Api {
 
   // --- Progress
   Future<List<Map<String, dynamic>>> weights() async => [for (final w in (await get('/api/weight-entries')) as List) w as Map<String, dynamic>];
-  Future<void> addWeight(String date, double weight, String unit) => post('/api/weight-entries', {'date': date, 'weight': weight, 'unit': unit});
+  /// Saves a weigh-in. A second one on the same day replaces the first; the response then has `previousWeightKg`.
+  Future<Map<String, dynamic>> addWeight(String date, double weight, String unit) async =>
+      (await post('/api/weight-entries', {'date': date, 'weight': weight, 'unit': unit})) as Map<String, dynamic>;
+  Future<void> deleteWeight(String id) => delete('/api/weight-entries/$id');
+
+  /// The healthy weight range for a height and date of birth (a higher band from 60), or null when adult ranges don't
+  /// apply. Sent in the body; the server stores nothing.
+  Future<Map<String, dynamic>?> healthyWeightRange(Map<String, dynamic> body) async =>
+      await post('/api/nutrition/healthy-weight-range', body) as Map<String, dynamic>?;
   Future<void> addActivity(String date, String type, int minutes) => post('/api/activity-entries', {'date': date, 'activityType': type, 'minutes': minutes});
   Future<void> addWellbeing(String date, int energy, int hunger, int mood) =>
       post('/api/wellbeing-entries', {'date': date, 'energy': energy, 'hunger': hunger, 'mood': mood});

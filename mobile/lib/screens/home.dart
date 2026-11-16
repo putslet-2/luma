@@ -60,26 +60,34 @@ class _HomeShellState extends State<HomeShell> {
         LearnScreen(active: _page == 3),
       ],
     ),
-    bottomNavigationBar: NavigationBar(
-      selectedIndex: _barIndex,
-      onDestinationSelected: _select,
-      destinations: [
-        NavigationDestination(icon: const Icon(Icons.home_outlined), selectedIcon: const Icon(Icons.home), label: context.t('tabHome')),
-        NavigationDestination(icon: const Icon(Icons.restaurant_outlined), selectedIcon: const Icon(Icons.restaurant), label: context.t('tabFood')),
-        NavigationDestination(
-          icon: Container(
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(color: Theme.of(context).colorScheme.primary, shape: BoxShape.circle),
-            child: Icon(Icons.add, color: Theme.of(context).colorScheme.onPrimary),
+    // Nav labels can't wrap cleanly in a fifth of the width, so they grow only a little; the screens above still use
+    // the full text size. Without this, Portuguese at Extra large broke words ("Alimentaç/ão", "Progress/o").
+    bottomNavigationBar: MediaQuery(
+      data: MediaQuery.of(context).copyWith(textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: navMaxTextScale)),
+      child: NavigationBar(
+        selectedIndex: _barIndex,
+        onDestinationSelected: _select,
+        destinations: [
+          NavigationDestination(icon: const Icon(Icons.home_outlined), selectedIcon: const Icon(Icons.home), label: context.t('tabHome')),
+          NavigationDestination(icon: const Icon(Icons.restaurant_outlined), selectedIcon: const Icon(Icons.restaurant), label: context.t('tabFood')),
+          NavigationDestination(
+            icon: Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(color: Theme.of(context).colorScheme.primary, shape: BoxShape.circle),
+              child: Icon(Icons.add, color: Theme.of(context).colorScheme.onPrimary),
+            ),
+            label: context.t('tabAdd'),
           ),
-          label: context.t('tabAdd'),
-        ),
-        NavigationDestination(icon: const Icon(Icons.trending_up), label: context.t('tabProgress')),
-        NavigationDestination(icon: const Icon(Icons.menu_book_outlined), selectedIcon: const Icon(Icons.menu_book), label: context.t('tabLearn')),
-      ],
+          NavigationDestination(icon: const Icon(Icons.trending_up), label: context.t('tabProgress')),
+          NavigationDestination(icon: const Icon(Icons.menu_book_outlined), selectedIcon: const Icon(Icons.menu_book), label: context.t('tabLearn')),
+        ],
+      ),
     ),
   );
 }
+
+/// How large the bottom-nav labels may grow: enough for "Progresso" to stay on one line in a fifth of a phone. Public for the tests.
+const navMaxTextScale = 1.2;
 
 class FoodScreen extends StatefulWidget {
   const FoodScreen({super.key, required this.active});
@@ -154,12 +162,12 @@ class _FoodScreenState extends State<FoodScreen> {
   @override
   Widget build(BuildContext context) {
     final data = _data;
-    if (data == null) return AppPage(children: [if (_error != null) ErrorLine(_error) else const Center(child: CircularProgressIndicator())]);
+    if (data == null) return AppPage(children: [LoadState(error: _error)]);
     final theme = Theme.of(context);
     final target = data.target;
     final approved = target?.approved ?? false;
     final remaining = (target?.dailyCalories ?? 0) - data.consumed.calories.round();
-    final lang = context.session.language == 'pt-BR' ? 'pt_BR' : 'en';
+    final lang = context.session.language == 'pt-BR' ? 'pt_BR' : 'en_GB';
 
     return RefreshIndicator(
       onRefresh: _load,
@@ -397,7 +405,7 @@ class _EditItemSheetState extends State<EditItemSheet> {
                   content: Text(d.t('removeItemBody', {'food': item.foodName})),
                   actions: [
                     TextButton(onPressed: () => Navigator.of(d).pop(false), child: Text(d.t('cancel'))),
-                    FilledButton(onPressed: () => Navigator.of(d).pop(true), child: Text(d.t('remove'))),
+                    FilledButton(style: dialogAction, onPressed: () => Navigator.of(d).pop(true), child: Text(d.t('remove'))),
                   ],
                 ),
               );

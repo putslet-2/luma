@@ -226,6 +226,8 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byTooltip('Add Pão francês'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Add Pão francês'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Back'));

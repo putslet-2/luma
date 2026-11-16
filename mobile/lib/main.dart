@@ -14,7 +14,7 @@ import 'ui/widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await initializeDateFormatting('en');
+  await initializeDateFormatting('en_GB');
   await initializeDateFormatting('pt_BR');
   final config = AppConfig.current;
   if (config.problem case final problem?) {
@@ -47,8 +47,8 @@ class LumaApp extends StatelessWidget {
           child: child!,
         );
       },
-      locale: session.language == 'pt-BR' ? const Locale('pt', 'BR') : const Locale('en'),
-      supportedLocales: const [Locale('en'), Locale('pt', 'BR')],
+      locale: session.language == 'pt-BR' ? const Locale('pt', 'BR') : const Locale('en', 'GB'), // British English: Monday first, day before month
+      supportedLocales: const [Locale('en', 'GB'), Locale('pt', 'BR')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       home: switch (session.status) {
         SessionStatus.loading => const Scaffold(body: Center(child: CircularProgressIndicator())),

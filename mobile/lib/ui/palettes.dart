@@ -1,8 +1,26 @@
 import 'package:flutter/material.dart';
 
+import 'tokens.dart';
+
 /// The app's colour choices. Each has a seed for the normal look, warm surfaces, and its own high-contrast colours
-/// (WCAG AAA for text). Chosen in Settings and stored on the device; [green] (Luma's original look) is the default.
+/// (WCAG AAA for text). Chosen in Settings and stored on the device. [sage] is Luma's brand look and the default:
+/// cream and beige surfaces, forest-green actions, sage highlights and soft-gold accents. [green] is the earlier mint
+/// look, kept for people who chose it.
 enum LumaPalette {
+  sage(
+    seed: Color(0xFF5E8B6E),
+    lightSurface: LumaColors.cream,
+    darkSurface: LumaColors.night,
+    darkCard: LumaColors.nightCard,
+    lightCard: LumaColors.paper,
+    hcLightPrimary: Color(0xFF1C4434),
+    hcDarkPrimary: Color(0xFFC4E6CB),
+    hcLightContainer: LumaColors.sage,
+    hcDarkContainer: Color(0xFF1C4434),
+    hcLightSecondary: LumaColors.sageSelected,
+    hcDarkSecondary: Color(0xFF26402F),
+    brand: true,
+  ),
   green(
     seed: Color(0xFF2F7D6D),
     lightSurface: Color(0xFFFAF7F2),
@@ -67,13 +85,18 @@ enum LumaPalette {
     required this.hcDarkContainer,
     this.hcLightSecondary,
     this.hcDarkSecondary,
+    this.lightCard = Colors.white,
+    this.brand = false,
   });
 
-  final Color seed, lightSurface, darkSurface, darkCard;
+  final Color seed, lightSurface, darkSurface, darkCard, lightCard;
+
+  /// Uses the fixed brand colours from [LumaColors] instead of the seed's generated ones.
+  final bool brand;
   final Color hcLightPrimary, hcDarkPrimary, hcLightContainer, hcDarkContainer;
 
   /// Selected-chip background in high contrast; the container colour when not set.
   final Color? hcLightSecondary, hcDarkSecondary;
 
-  static LumaPalette byName(String? name) => LumaPalette.values.where((p) => p.name == name).firstOrNull ?? LumaPalette.green;
+  static LumaPalette byName(String? name) => LumaPalette.values.where((p) => p.name == name).firstOrNull ?? LumaPalette.sage;
 }

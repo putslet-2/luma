@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:http/http.dart' as http;
@@ -288,6 +289,26 @@ void main() {
         ],
       ),
     ),
+    'onboarding, first step': () => Scaffold(
+      body: AppPage(children: [ProfileForm(stepped: true, onSaved: (_) {})]),
+    ),
+    'onboarding, food step with more options': () => Scaffold(
+      body: AppPage(
+        children: [
+          ProfileForm(
+            stepped: true,
+            initial: const {
+              'measurementSystem': 'Imperial', 'dateOfBirth': '1990-05-13', 'heightFeet': 5, 'currentWeightLb': 170,
+              'activityLevel': 'LightlyActive', 'primaryGoal': 'LoseWeight', 'macroPreference': 'HigherProtein',
+            },
+            onSaved: (_) {},
+          ),
+        ],
+      ),
+    ),
+    'plan summary': () => Scaffold(
+      body: AppPage(children: [PlanSummary(target: _referenceOnlyTarget)]),
+    ),
     'targets (macros as reference only)': () => Scaffold(
       body: AppPage(children: [TargetSummary(target: _referenceOnlyTarget, initiallyOpen: true)]),
     ),
@@ -299,6 +320,12 @@ void main() {
         testWidgets('${entry.key} fits at ${scale}x text${accessible ? ' (high contrast, big buttons)' : ''}', (tester) async {
           await pumpAt(tester, entry.value(), scale: scale, accessibleTheme: accessible);
           expect(tester.takeException(), isNull); // overflow or layout errors would surface here
+          // Text cut off with a fade (chips, one-line labels) throws nothing, so look for it directly.
+          final clipped = [
+            for (final p in tester.allRenderObjects.whereType<RenderParagraph>())
+              if (p.debugHasOverflowShader) p.text.toPlainText(),
+          ];
+          expect(clipped, isEmpty, reason: 'text cut off at ${scale}x');
         });
       }
     }
@@ -403,10 +430,16 @@ void main() {
     }
   });
 
-  test('the default look is still Luma green', () {
-    expect(lumaTheme(Brightness.light).colorScheme.primary, lumaTheme(Brightness.light, palette: LumaPalette.green).colorScheme.primary);
-    expect(LumaPalette.green.seed, const Color(0xFF2F7D6D));
-    expect(LumaPalette.byName(null), LumaPalette.green);
+  test('the default look is Luma sage: cream page, forest actions, sage highlights, soft-gold accents', () {
+    final light = lumaTheme(Brightness.light).colorScheme;
+    expect(light.surface, LumaColors.cream);
+    expect(light.primary, LumaColors.forest);
+    expect(light.primaryContainer, LumaColors.sage);
+    expect(light.tertiaryContainer, LumaColors.goldSoft);
+    expect(lumaTheme(Brightness.light).cardTheme.color, LumaColors.paper);
+    expect(lumaTheme(Brightness.dark).colorScheme.surface, LumaColors.night);
+    expect(LumaPalette.byName(null), LumaPalette.sage);
+    expect(LumaPalette.byName('green'), LumaPalette.green, reason: 'people who chose the earlier mint look keep it');
   });
 
   testWidgets('choosing a colour in Settings changes the app and is remembered for next time', (tester) async {
@@ -422,7 +455,7 @@ void main() {
         ),
       ),
     );
-    expect(session.palette, LumaPalette.green); // the default
+    expect(session.palette, LumaPalette.sage); // the default
     final before = Theme.of(tester.element(find.text('Lavender'))).colorScheme.primary;
     await tester.tap(find.text('Lavender'));
     await tester.pumpAndSettle();

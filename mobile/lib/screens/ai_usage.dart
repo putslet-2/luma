@@ -95,7 +95,7 @@ Future<bool> handleAiLimit(BuildContext context, Object e) async {
           content: Text(s.t('aiQuotaReached', {'limit': e.details['freeLimit'] ?? 2})),
           actions: [
             TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(s.t('notNow'))),
-            FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(s.t('goPremium'))),
+            FilledButton(style: dialogAction, onPressed: () => Navigator.of(ctx).pop(true), child: Text(s.t('goPremium'))),
           ],
         ),
       );

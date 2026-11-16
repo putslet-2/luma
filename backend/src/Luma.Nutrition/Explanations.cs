@@ -74,8 +74,8 @@ public static partial class ExplanationText
             "Above {maximumAge}, weight loss is best planned with a professional who can protect muscle and bone health.",
             "Acima de {maximumAge} anos, a perda de peso deve ser planejada com um profissional que proteja a saúde dos músculos e ossos."),
         ["insufficient_data_for_energy_estimate"] = (
-            "We need a bit more information to estimate your energy needs: {fields}.",
-            "Precisamos de mais algumas informações para estimar suas necessidades de energia: {fields}."),
+            "To estimate your energy needs, Luma still needs your {fields}.",
+            "Para estimar suas necessidades de energia, a Luma ainda precisa de: {fields}."),
         ["physiological_profile_needed_for_equation"] = (
             "The estimation equation uses a calculation profile (male or female physiology). It's optional — without it we won't guess, and we'll show guidance that doesn't rely on calories.",
             "A equação de estimativa usa um perfil de cálculo (fisiologia masculina ou feminina). É opcional — sem ele não fazemos suposições e mostramos orientações que não dependem de calorias."),
@@ -335,6 +335,7 @@ public static partial class ExplanationText
         {
             var key = m.Groups[1].Value;
             if (!item.Parameters.TryGetValue(key, out var v)) return m.Value;
+            if (key == "fields") return FieldList(v, pt);
             return ValueLabels.TryGetValue((key, v), out var label) ? (pt ? label.Pt : label.En) : v;
         });
     }
@@ -350,6 +351,27 @@ public static partial class ExplanationText
         [("type", nameof(ExerciseType.Strength))] = ("strength", "musculação"),
         [("type", nameof(ExerciseType.Mixed))] = ("mixed", "misto"),
     };
+
+    /// <summary>Profile field codes as the person sees them on the form.</summary>
+    private static readonly Dictionary<string, (string En, string Pt)> FieldLabels = new()
+    {
+        ["dateOfBirth"] = ("date of birth", "data de nascimento"),
+        ["height"] = ("height", "altura"),
+        ["currentWeight"] = ("current weight", "peso atual"),
+        ["physiologicalCalculationProfile"] = ("calculation profile", "perfil de cálculo"),
+        ["activityLevel"] = ("activity level", "nível de atividade"),
+        ["primaryGoal"] = ("main goal", "objetivo principal"),
+    };
+
+    /// <summary>"dateOfBirth,height,primaryGoal" → "date of birth, height and main goal". Unknown codes are left out, never shown raw.</summary>
+    internal static string FieldList(string codes, bool pt)
+    {
+        var names = codes.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(FieldLabels.ContainsKey)
+            .Select(c => pt ? FieldLabels[c].Pt : FieldLabels[c].En)
+            .ToList();
+        return names.Count <= 1 ? string.Concat(names) : $"{string.Join(", ", names[..^1])} {(pt ? "e" : "and")} {names[^1]}";
+    }
 
     public static IReadOnlyList<string> RenderAll(IEnumerable<ExplanationItem> items, string language) =>
         items.Select(i => Render(i, language)).ToList();

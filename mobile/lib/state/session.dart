@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import '../api/api.dart';
 import '../l10n/strings.dart';
+import '../api/models.dart';
 import '../services/billing.dart';
 import '../ui/palettes.dart';
 
@@ -30,7 +31,7 @@ class Session extends ChangeNotifier {
   bool largeTargets = false;
 
   /// The app's colours (Luma's green unless the person picks another in Settings).
-  LumaPalette palette = LumaPalette.green;
+  LumaPalette palette = LumaPalette.sage;
 
   void setPalette(LumaPalette p) {
     palette = p;
@@ -117,6 +118,12 @@ class Session extends ChangeNotifier {
     return s;
   }
 
+  /// How much the app explains, as last loaded from the server (presentation only). Null until known.
+  ExperienceLevel? level;
+
+  /// A profile saved part-way through onboarding (on the server, never on the device), or null.
+  Map<String, dynamic>? draftProfile;
+
   /// A password reset code from the link in the reset email (web: `?reset=…` in the address).
   String? pendingResetCode;
 
@@ -142,12 +149,20 @@ class Session extends ChangeNotifier {
     try {
       final consents = await api.consents();
       if (consents['HealthDataProcessing'] != true) return _set(SessionStatus.needsConsent);
-      await api.profile();
+      final profile = await api.profile();
+      // Onboarding saves each step as it goes; until the health check is answered the person is still onboarding,
+      // and comes back to the step they left.
+      if (profile['safetyQuestionnaireCompleted'] != true) {
+        draftProfile = profile;
+        return _set(SessionStatus.needsProfile);
+      }
+      draftProfile = null;
       _set(SessionStatus.ready);
       if (userId case final id?) await Billing.logIn(id);
       await refreshMembership();
     } on ApiException catch (e) {
       if (e.status == 404) {
+        draftProfile = null;
         _set(SessionStatus.needsProfile);
       } else if (e.status == 401) {
         await signOut();

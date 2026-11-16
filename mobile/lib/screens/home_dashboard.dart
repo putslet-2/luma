@@ -6,6 +6,7 @@ import '../api/academy.dart';
 import '../api/api.dart';
 import '../api/models.dart';
 import '../logic/next_action.dart';
+import '../state/data_version.dart';
 import '../state/session.dart';
 import '../ui/ad_banner.dart';
 import '../ui/widgets.dart';
@@ -15,10 +16,10 @@ import 'log_meal.dart';
 import 'onboarding.dart';
 import 'progress.dart';
 import 'tabs.dart';
+import 'tools.dart';
 
-/// Bumped whenever something is recorded from the Add menu or a quick action, so Home and Food reload even when
-/// they are the tab already showing.
-final dataVersion = ValueNotifier<int>(0);
+export '../state/data_version.dart';
+
 
 // ------------------------------------------------------------------- Shared actions (Home, Add menu)
 
@@ -40,11 +41,41 @@ Future<void> openSettings(BuildContext context) async {
 }
 
 Future<void> recordWeight(BuildContext context, String measurementSystem) async {
-  final saved = await showDialog<bool>(context: context, builder: (_) => RecordWeightDialog(measurementSystem: measurementSystem));
-  if (saved == true && context.mounted) {
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(context.session.t('weightRecorded'))));
-    dataVersion.value++;
-  }
+  final saved = await showDialog<Map<String, dynamic>>(context: context, builder: (_) => RecordWeightDialog(measurementSystem: measurementSystem));
+  if (saved == null || !context.mounted) return;
+  final session = context.session;
+  final previous = (saved['previousWeightKg'] as num?)?.toDouble();
+  final date = saved['date'] as String? ?? isoDate(DateTime.now());
+  // Undo puts things back as they were: the earlier weight of the day, or no weigh-in at all.
+  final message = previous == null
+      ? session.t('weightRecorded')
+      : session.t('weightUpdated', {'new': fmtWeight((saved['weightKg'] as num).toDouble(), measurementSystem), 'old': fmtWeight(previous, measurementSystem)});
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  messenger
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(message),
+        duration: const Duration(seconds: 8),
+        persist: false,
+        action: SnackBarAction(
+          label: session.t('undo'),
+          onPressed: () async {
+            try {
+              if (previous == null) {
+                await session.api.deleteWeight('${saved['id']}');
+              } else {
+                await session.api.addWeight(date, previous, 'Metric');
+              }
+            } catch (_) {
+              messenger.showSnackBar(SnackBar(content: Text(session.t('networkError'))));
+            }
+            dataVersion.value++;
+          },
+        ),
+      ),
+    );
+  dataVersion.value++;
 }
 
 Future<void> recordActivity(BuildContext context) async {
@@ -114,8 +145,8 @@ class _RecordWeightDialogState extends State<RecordWeightDialog> {
       _error = null;
     });
     try {
-      await context.api.addWeight(isoDate(DateTime.now()), w, widget.measurementSystem);
-      if (mounted) Navigator.of(context).pop(true);
+      final saved = await context.api.addWeight(isoDate(DateTime.now()), w, widget.measurementSystem);
+      if (mounted) Navigator.of(context).pop(saved);
     } on ApiException catch (e) {
       if (mounted) {
         setState(() {
@@ -139,16 +170,18 @@ class _RecordWeightDialogState extends State<RecordWeightDialog> {
           autofocus: true,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           decoration: InputDecoration(labelText: '${context.t('weight')} (${widget.measurementSystem == 'Metric' ? 'kg' : 'lb'})'),
+          onChanged: (_) => _error == null ? null : setState(() => _error = null),
           onSubmitted: (_) => _save(),
         ),
         const SizedBox(height: 8),
         Muted(context.t('trendNote')),
+        Muted(context.t('weightOncePerDay')),
         ErrorLine(_error),
       ],
     ),
     actions: [
-      TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(context.t('cancel'))),
-      FilledButton(onPressed: _busy ? null : _save, child: Text(context.t('save'))),
+      TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.t('cancel'))),
+      FilledButton(style: dialogAction, onPressed: _busy ? null : _save, child: Text(context.t('save'))),
     ],
   );
 }
@@ -200,7 +233,7 @@ class _RecordActivityDialogState extends State<RecordActivityDialog> {
     ),
     actions: [
       TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(context.t('cancel'))),
-      FilledButton(onPressed: _busy ? null : _save, child: Text(context.t('save'))),
+      FilledButton(style: dialogAction, onPressed: _busy ? null : _save, child: Text(context.t('save'))),
     ],
   );
 }
@@ -256,6 +289,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (mounted) {
         setState(() {
           _data = d;
+          if (d.home case final h?) session.level = h.level;
           _fasting = f;
           _error = null;
         });
@@ -272,7 +306,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return AppPage(
         children: [
           _TopBar(greeting: context.t(greetingKey(_now)), date: _now),
-          if (_error != null) ...[ErrorLine(_error), OutlinedButton(onPressed: _load, child: Text(context.t('retry')))] else const Center(child: CircularProgressIndicator()),
+          LoadState(error: _error, onRetry: _load),
         ],
       );
     }
@@ -286,11 +320,13 @@ class _HomeScreenState extends State<HomeScreen> {
       child: AppPage(
         children: [
           _TopBar(greeting: name == null || name.isEmpty ? greeting : '$greeting, $name', date: _now),
-          _NextStepCard(action: action, data: data, onOpenFood: widget.onOpenFood),
+          // How am I doing → what next → where's my progress. Beginners get no extra shortcut grid: the Add button
+          // and the next step already cover it, and fewer buttons means fewer decisions.
           _TodayCard(data: data, level: home.level),
+          _NextStepCard(action: action, data: data, onOpenFood: widget.onOpenFood),
           _HabitsStrip(home: home),
           _ProgressCard(data: data, home: home),
-          _QuickActions(measurementSystem: home.measurementSystem),
+          if (home.level != ExperienceLevel.beginner) _QuickActions(measurementSystem: home.measurementSystem),
           if (_fasting case final f? when (f['plan'] as Map?)?['active'] == true) FastingCard(overview: f, onChanged: _load),
           AdBanner(show: context.watch<Session>().showAds),
         ],
@@ -306,7 +342,7 @@ class _TopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final lang = context.watch<Session>().language == 'pt-BR' ? 'pt_BR' : 'en';
+    final lang = context.watch<Session>().language == 'pt-BR' ? 'pt_BR' : 'en_GB';
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -351,7 +387,7 @@ class _NextStepCard extends StatelessWidget {
       NextAction.logBreakfast => (context.t('actAddFood'), () => openLogMeal(context, LogMode.quick, mealType: 'Breakfast')),
       NextAction.logLunch => (context.t('actAddFood'), () => openLogMeal(context, LogMode.quick, mealType: 'Lunch')),
       NextAction.logDinner => (context.t('actAddFood'), () => openLogMeal(context, LogMode.quick, mealType: 'Dinner')),
-      NextAction.logFirstMeal || NextAction.addProtein => (context.t('actAddFood'), () => openLogMeal(context, LogMode.quick)),
+      NextAction.logFirstMeal || NextAction.addProtein || NextAction.welcomeBack => (context.t('actAddFood'), () => openLogMeal(context, LogMode.quick)),
       NextAction.weighIn => (context.t('actWeight'), () => recordWeight(context, system)),
       NextAction.moveABit => (context.t('actActivity'), () => recordActivity(context)),
       NextAction.reviewDay => (context.t('openDiary'), onOpenFood),
@@ -398,13 +434,14 @@ class _TodayCard extends StatelessWidget {
       NutrientBar(label: context.t('fibre'), consumed: c.fibre, target: target.fibre),
     ];
 
+    final beginner = level == ExperienceLevel.beginner;
     return Section(
       children: [
         Label(context.t('todaySoFar')),
         Row(
           children: [
             CalorieRing(eaten: eaten, target: goal),
-            const SizedBox(width: 16),
+            const SizedBox(width: LumaSpace.l),
             Expanded(
               child: Semantics(
                 container: true,
@@ -414,22 +451,32 @@ class _TodayCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('${remaining.abs()}', style: theme.textTheme.headlineMedium?.copyWith(color: theme.colorScheme.primary, fontWeight: FontWeight.w700)),
-                    Muted(context.t(remaining >= 0 ? 'kcalLeft' : 'kcalAbove')),
-                    Muted('${context.t('eaten')} $eaten · ${context.t('target')} $goal kcal'),
+                    Text(context.t(remaining >= 0 ? 'calLeftToday' : 'calAboveToday'), style: theme.textTheme.bodyMedium),
+                    Muted(context.t('eatenOfPlan', {'eaten': eaten, 'target': goal})),
                   ],
                 ),
               ),
             ),
           ],
         ),
-        if (level == ExperienceLevel.beginner) ...[
-          Text(context.t('beg_calories', {'eaten': eaten, 'target': goal})),
-          Text(context.t(remaining >= 0 ? 'beg_left' : 'beg_above', {'n': remaining.abs()})),
-          if (target.protein != null) Text(context.t('beg_protein', {'eaten': r(c.protein), 'target': target.protein!})),
-          if (target.fibre != null) Text(context.t('beg_fibre', {'eaten': r(c.fibre), 'target': target.fibre!})),
-          Muted(context.t('beg_carbsFat')),
-        ],
-        ...bars,
+        if (beginner) ...[
+          // One plain sentence per idea; the big number above already says what is left.
+          Text(context.t('beg_caloriesShort', {'eaten': eaten, 'target': goal})),
+          if (remaining < 0) Text(context.t('beg_above', {'n': remaining.abs()})),
+          if (target.protein != null) Text(context.t('beg_proteinHand', {'eaten': r(c.protein), 'target': target.protein!})),
+          if (target.fibre != null) Text(context.t('beg_fibreShort', {'eaten': r(c.fibre), 'target': target.fibre!})),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              icon: const Icon(Icons.back_hand_outlined),
+              label: Text(context.t('portionGuideLink')),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PortionGuideScreen())),
+            ),
+          ),
+          // Grams of every nutrient are there for the curious, folded away so they don't crowd the basics.
+          _Folded(children: [Muted(context.t('beg_carbsFat')), ...bars]),
+        ] else
+          ...bars,
         if (level == ExperienceLevel.advanced) ..._advanced(context, target),
         if (data.withinRange) Badge2(context.t('inRange')),
         if (!target.macrosPrescriptive) Muted(context.t('macrosReferenceOnly')),
@@ -462,6 +509,40 @@ class _TodayCard extends StatelessWidget {
       })),
     ];
   }
+}
+
+/// "See all nutrients": hidden content that opens in place. Closed by default.
+class _Folded extends StatefulWidget {
+  const _Folded({required this.children});
+  final List<Widget> children;
+  @override
+  State<_Folded> createState() => _FoldedState();
+}
+
+class _FoldedState extends State<_Folded> {
+  bool _open = false;
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          icon: Icon(_open ? Icons.expand_less : Icons.expand_more),
+          label: Text(context.t(_open ? 'hideDetails' : 'seeDetails')),
+          onPressed: () => setState(() => _open = !_open),
+        ),
+      ),
+      AnimatedSize(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+        alignment: Alignment.topCenter,
+        child: _open
+            ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final w in widget.children) Padding(padding: const EdgeInsets.only(bottom: LumaSpace.s), child: w)])
+            : const SizedBox(width: double.infinity),
+      ),
+    ],
+  );
 }
 
 /// Eaten against the daily target as a ring. Above the target the ring stays full; the number beside it says by how
@@ -505,7 +586,7 @@ class _HabitsStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     Widget chip(IconData icon, String text, bool done) => Chip(
       avatar: Icon(done ? Icons.check_circle : icon, size: 18, color: done ? Theme.of(context).colorScheme.primary : null),
-      label: Text(text),
+      label: ChipText(text),
     );
     final meals = home.mealsLoggedToday;
     return Section(
@@ -568,12 +649,22 @@ class _ProgressCard extends StatelessWidget {
             stat(context.t('goalWeight'), w.targetKg == null ? '–' : show(w.targetKg)),
           ],
         ),
+        if (w.healthyRange case final r? when r['minimumKg'] is num) Muted(_healthyRangeText(context, r, metric)),
         if (change != null && change.abs() >= 0.05) Text(context.t('changeSoFar', {'v': show(change, signed: true)})),
         Muted(w.trendKgPerWeek == null ? context.t('trendNotYet') : context.t('trendPerWeek', {'v': show(w.trendKgPerWeek, signed: true)})),
-        for (final e in data.weeklyExplanation.take(2)) Muted(e),
+        // The weekly review wording is technical ("1 week(s)… 0% of days"); beginners get the plain trend line only.
+        if (home.level != ExperienceLevel.beginner) for (final e in data.weeklyExplanation.take(2)) Muted(e),
       ],
     );
   }
+}
+
+/// "For your age and height, a healthy weight is about 45–59 kg." Shown under the goal so it can be compared at a glance.
+String _healthyRangeText(BuildContext context, Map<String, dynamic> r, bool metric) {
+  final min = fmtNum((r[metric ? 'minimumKg' : 'minimumLb'] as num).toDouble());
+  final max = fmtNum((r[metric ? 'maximumKg' : 'maximumLb'] as num).toDouble());
+  final text = context.t('healthyRange', {'min': min, 'max': max, 'unit': metric ? 'kg' : 'lb'});
+  return r['olderAdult'] == true ? '$text ${context.t('healthyRangeOlder')}' : text;
 }
 
 class _QuickActions extends StatelessWidget {
