@@ -39,7 +39,7 @@ public class WeeklyProgressReviewServiceTests
         Assert.True(r.RequiresUserConfirmation);
         Assert.Equal(-100, r.Proposal!.DeltaKcal);
         Assert.Equal(-100, r.Proposal.NewAcceptedAdjustmentKcal);
-        Assert.Equal(2250, r.Proposal.ProposedTarget.DailyCalories);
+        Assert.Equal(2160, r.Proposal.ProposedTarget.DailyCalories);
         Assert.Equal(4, r.ConsistentWeeks);
     }
 
@@ -226,7 +226,7 @@ public class WeeklyProgressReviewServiceTests
     {
         var r = Service().Review(Request(Adult(), 80, 0));
         var proposed = r.Proposal!.ProposedTarget;
-        Assert.Equal(96, proposed.ProteinGrams); // protein follows reference weight, not calories
+        Assert.Equal(176, proposed.ProteinGrams); // 2.2 g/kg x 80 kg: protein follows reference weight, not calories
         Assert.Equal(25, proposed.FibreGrams);
         Assert.InRange(MacroCalculator.MacroEnergyKcal(proposed.ProteinGrams, proposed.CarbohydrateGrams, proposed.FatGrams),
             proposed.DailyCalories - 2, proposed.DailyCalories + 2);

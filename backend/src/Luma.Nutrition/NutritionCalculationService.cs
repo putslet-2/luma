@@ -13,7 +13,7 @@ public interface INutritionCalculationService
 public sealed class NutritionCalculationService(NutritionRuleSet rules, TimeProvider clock) : INutritionCalculationService
 {
     public const string CalculationMethod = "MifflinStJeor1990 x ActivityFactor";
-    public const string CalculationVersion = "1.1.0"; // 1.1.0: Balanced Macro Personalization Engine (spec v1.1)
+    public const string CalculationVersion = "1.4.0"; // 1.1.0: Balanced Macro Personalization Engine (spec v1.1); 1.2.0: body recomposition goal; 1.3.0: fat minimum per kg; 1.4.0: no review item when it can't suggest more
 
     public NutritionCalculationResult Calculate(NutritionCalculationRequest request)
     {
@@ -109,8 +109,8 @@ public sealed class NutritionCalculationService(NutritionRuleSet rules, TimeProv
         var ageYears = age!.Value;
         var bmi = Bmi(weightKg, heightCm);
 
-        // 5. Goal-specific safety rules.
-        if (goal == PrimaryGoal.LoseWeight)
+        // 5. Goal-specific safety rules. Body recomposition is a (smaller) deficit, so the same rules apply.
+        if (IsDeficitGoal(goal))
         {
             if (bmi < rules.MinimumBmiForWeightLoss)
             {
@@ -146,16 +146,23 @@ public sealed class NutritionCalculationService(NutritionRuleSet rules, TimeProv
         double goalAdjustment = goal switch
         {
             PrimaryGoal.LoseWeight => -Math.Min(tdee * rules.WeightLossDeficitFraction, rules.MaximumWeightLossDeficitKcal),
+            PrimaryGoal.BodyRecomposition => -Math.Min(tdee * rules.RecompositionDeficitFraction, rules.MaximumRecompositionDeficitKcal),
             PrimaryGoal.GainWeight => Math.Min(tdee * rules.WeightGainSurplusFraction, rules.MaximumWeightGainSurplusKcal),
             _ => 0,
         };
         explanation.Add(goal switch
         {
             PrimaryGoal.LoseWeight => new ExplanationItem("goal_gradual_deficit", ("deficit", (int)Math.Round(-goalAdjustment))),
+            PrimaryGoal.BodyRecomposition => new ExplanationItem("goal_recomposition", ("deficit", (int)Math.Round(-goalAdjustment))),
             PrimaryGoal.GainWeight => new ExplanationItem("goal_gradual_surplus", ("surplus", (int)Math.Round(goalAdjustment))),
             PrimaryGoal.ImproveEatingHabits => new ExplanationItem("goal_habits_maintenance"),
             _ => new ExplanationItem("goal_maintenance"),
         });
+
+        if (goal == PrimaryGoal.BodyRecomposition)
+        {
+            explanation.Add(new("recomposition_strength_training"));
+        }
 
         var reviewAdjustment = Math.Clamp(request.AcceptedReviewAdjustmentKcal,
             -rules.MaximumCumulativeReviewAdjustmentKcal, rules.MaximumCumulativeReviewAdjustmentKcal);
@@ -173,7 +180,7 @@ public sealed class NutritionCalculationService(NutritionRuleSet rules, TimeProv
             floor = Math.Max(floor, bmr);
         }
 
-        if (goal == PrimaryGoal.LoseWeight && tdee <= floor)
+        if (IsDeficitGoal(goal) && tdee <= floor)
         {
             // No safe room for a deficit: offer maintenance and suggest individual guidance.
             rawTarget = tdee;
@@ -192,7 +199,7 @@ public sealed class NutritionCalculationService(NutritionRuleSet rules, TimeProv
         var max = RoundTo(dailyCalories * (1 + rules.RangeFractionAboveTarget), rules.CalorieRoundingKcal);
         var floorRounded = RoundTo(floor, rules.CalorieRoundingKcal);
         if (min < floorRounded && dailyCalories >= floorRounded) min = floorRounded;
-        if (goal == PrimaryGoal.LoseWeight && rules.CapRangeAtMaintenanceForWeightLoss)
+        if (IsDeficitGoal(goal) && rules.CapRangeAtMaintenanceForWeightLoss)
         {
             max = Math.Min(max, RoundTo(tdee, rules.CalorieRoundingKcal));
         }
@@ -204,7 +211,7 @@ public sealed class NutritionCalculationService(NutritionRuleSet rules, TimeProv
         // 10. Macronutrients and fibre.
         // Preferences only choose a starting point inside validated ranges; energy above is preference-independent.
         var macros = MacroCalculator.Calculate(new MacroInputs(dailyCalories, weightKg, heightCm, ageYears, p.MacroPreference,
-            p.ReferenceWeightKg, p.ExerciseType, p.ExerciseSessionsPerWeek), rules, explanation);
+            p.ReferenceWeightKg, p.ExerciseType, p.ExerciseSessionsPerWeek, Recomposition: goal == PrimaryGoal.BodyRecomposition), rules, explanation);
 
         explanation.Add(new("estimates_disclaimer"));
         if (!rules.ClinicallyReviewed)
@@ -246,6 +253,12 @@ public sealed class NutritionCalculationService(NutritionRuleSet rules, TimeProv
             if (g == PrimaryGoal.LoseWeight && tw >= cw) errors.Add(new("targetWeight", "not_below_current_for_weight_loss"));
             if (g == PrimaryGoal.GainWeight && tw <= cw) errors.Add(new("targetWeight", "not_above_current_for_weight_gain"));
         }
+
+        if (p.PrimaryGoal == PrimaryGoal.BodyRecomposition &&
+            (rules.RecompositionProteinGramsPerKg < rules.ProteinGramsPerKgMinimum || rules.RecompositionProteinGramsPerKg > rules.ProteinGramsPerKgMaximum ||
+             rules.RecompositionDeficitFraction <= 0 || rules.MaximumRecompositionDeficitKcal <= 0 ||
+             rules.RecompositionDeficitFraction > rules.WeightLossDeficitFraction || rules.MaximumRecompositionDeficitKcal > rules.MaximumWeightLossDeficitKcal))
+            errors.Add(new("primaryGoal", "recomposition_rules_outside_validated_range")); // unsupported combination
 
         if (p.ActivityLevel is { } al && !rules.ActivityFactors.ContainsKey(al))
             errors.Add(new("activityLevel", "no_factor_configured"));
@@ -297,6 +310,9 @@ public sealed class NutritionCalculationService(NutritionRuleSet rules, TimeProv
         rules.CarbohydrateReferenceMinimumFraction <= rules.CarbohydrateReferenceMaximumFraction &&
         d.ProteinGramsPerKg >= rules.ProteinGramsPerKgMinimum && d.ProteinGramsPerKg <= rules.ProteinGramsPerKgMaximum &&
         d.FatFractionOfEnergy >= rules.FatFractionOfEnergyMinimum && d.FatFractionOfEnergy <= rules.FatFractionOfEnergyMaximum;
+
+    /// <summary>Goals that ask for fewer calories than estimated use; weight-loss safety rules apply to all of them.</summary>
+    public static bool IsDeficitGoal(PrimaryGoal goal) => goal is PrimaryGoal.LoseWeight or PrimaryGoal.BodyRecomposition;
 
     public static int AgeOn(DateOnly dateOfBirth, DateOnly on)
     {

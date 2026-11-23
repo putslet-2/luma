@@ -5,6 +5,10 @@ namespace Luma.Nutrition.Tests;
 
 public class MacroCalculatorTests
 {
+    // Engine mechanics are tested with the spec v1.1 protein starting points (see TestData.SpecV11Distributions).
+    private static NutritionCalculationResult Calc(NutritionProfile profile, int adjustment = 0, NutritionRuleSet? rules = null) =>
+        TestData.Calc(profile, adjustment, rules ?? SpecV11Rules());
+
     public static IEnumerable<object[]> Profiles()
     {
         foreach (MacroPreference pref in Enum.GetValues<MacroPreference>())
@@ -71,7 +75,7 @@ public class MacroCalculatorTests
     [Fact]
     public void MacroDistribution_IsConfigurable()
     {
-        var rules = new NutritionRuleSet();
+        var rules = new NutritionRuleSet { MacroDistributions = SpecV11Distributions(), ProteinGramsPerKgMaximum = 1.6, ProteinGramsPerKgMaximumWithReview = 2.0, RecompositionProteinGramsPerKg = 1.6, WeightLossDeficitFraction = 0.15 };
         rules.MacroDistributions[MacroPreference.Balanced] = new MacroDistributionRule { ProteinGramsPerKg = 1.4, FatFractionOfEnergy = 0.35 };
         var t = Calc(Adult(), rules: rules).Target!;
         Assert.Equal(112, t.ProteinGrams);
@@ -139,6 +143,10 @@ public class UnitConversionTests
 
 public class ExplanationTextTests
 {
+    // Engine mechanics are tested with the spec v1.1 protein starting points (see TestData.SpecV11Distributions).
+    private static NutritionCalculationResult Calc(NutritionProfile profile, int adjustment = 0, NutritionRuleSet? rules = null) =>
+        TestData.Calc(profile, adjustment, rules ?? SpecV11Rules());
+
     [Fact]
     public void EveryEmittedCode_HasEnglishAndPortugueseText()
     {

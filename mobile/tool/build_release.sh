@@ -22,6 +22,9 @@ host="${API_URL#https://}"; host="${host%%/*}"; host="${host%%:*}"
 if [[ "$host" =~ ^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|169\.254\.)|\.(local|lan|internal|localhost)$ ]]; then
   echo "API_URL points at a local or private network address ($host)." >&2; exit 1
 fi
+if [[ "$APP_ENV" == production && "$host" =~ (^|\.)(ngrok\.io|ngrok\.app|ngrok\.dev|ngrok-free\.app|ngrok-free\.dev|trycloudflare\.com|loca\.lt|localtunnel\.me|serveo\.net|localhost\.run|lhr\.life|pinggy\.link|pinggy\.io|devtunnels\.ms)$ ]]; then
+  echo "API_URL is a temporary tunnel ($host). Production needs a stable https API." >&2; exit 1
+fi
 
 flutter build appbundle --release \
   --dart-define=APP_ENV="$APP_ENV" \

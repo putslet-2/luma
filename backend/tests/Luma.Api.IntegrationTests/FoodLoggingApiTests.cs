@@ -76,7 +76,7 @@ public class FoodLoggingApiTests(LumaApiFactory api)
         var after = await c.GetFromJsonAsync<JsonElement>($"/api/dashboard?date={api.Clock.Today:yyyy-MM-dd}", Json);
         Assert.Equal(344, after.GetProperty("consumed").GetProperty("calories").GetDouble());
         Assert.Equal(41.1, after.GetProperty("consumed").GetProperty("proteinGrams").GetDouble());
-        Assert.Equal(2006, after.GetProperty("remainingCalories").GetDouble());
+        Assert.Equal(1916, after.GetProperty("remainingCalories").GetDouble());
     }
 
     [Fact]

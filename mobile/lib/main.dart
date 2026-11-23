@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import 'api/api.dart';
 import 'config/app_config.dart';
+import 'net/tls_setup.dart';
 import 'screens/auth.dart';
 import 'screens/password_reset.dart';
 import 'screens/home.dart';
@@ -14,6 +15,7 @@ import 'ui/widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  trustExtraRoots(); // older Android phones don't know the API certificate's root (ISRG Root X2)
   await initializeDateFormatting('en_GB');
   await initializeDateFormatting('pt_BR');
   final config = AppConfig.current;
@@ -26,13 +28,28 @@ Future<void> main() async {
   await session.init();
 }
 
-class LumaApp extends StatelessWidget {
+class LumaApp extends StatefulWidget {
   const LumaApp({super.key});
+
+  @override
+  State<LumaApp> createState() => _LumaAppState();
+}
+
+class _LumaAppState extends State<LumaApp> {
+  final _navigator = GlobalKey<NavigatorState>();
+  SessionStatus? _lastStatus;
 
   @override
   Widget build(BuildContext context) {
     final session = context.watch<Session>();
+    // Signing out (or deleting the account, or an expired token) replaces the home screen, but pages pushed on top
+    // (Settings, a lesson…) would otherwise stay open and hide it, so it looked as if nothing happened.
+    if (session.status != _lastStatus && _lastStatus != null && _lastStatus != SessionStatus.loading) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _navigator.currentState?.popUntil((r) => r.isFirst));
+    }
+    _lastStatus = session.status;
     return MaterialApp(
+      navigatorKey: _navigator,
       title: 'Luma',
       debugShowCheckedModeBanner: false,
       theme: lumaTheme(Brightness.light, highContrast: session.highContrast, largeTargets: session.largeTargets, palette: session.palette),

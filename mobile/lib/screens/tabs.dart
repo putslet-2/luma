@@ -20,6 +20,48 @@ import 'learn.dart' show openLesson;
 
 // ------------------------------------------------------------------- Coach
 
+/// The coach model sometimes answers in Markdown. Shown as plain text, "**balanced plate**" and "- " bullets read as
+/// stray symbols, so this turns the common bits into formatting: **bold**, "- "/"* " bullets and "#" headings.
+/// Anything else is left as written.
+final _italic = RegExp(r'(?<![\w*])\*(?!\s)([^*]+?)(?<!\s)\*(?![\w*])');
+
+List<InlineSpan> coachReplySpans(String text) {
+  const bold = TextStyle(fontWeight: FontWeight.w700);
+  final spans = <InlineSpan>[];
+  final lines = text.replaceAll('\r\n', '\n').split('\n');
+  for (final (i, raw) in lines.indexed) {
+    var line = raw;
+    var lineBold = false;
+    final heading = RegExp(r'^\s{0,3}#{1,6}\s+').firstMatch(line);
+    if (heading != null) {
+      line = line.substring(heading.end);
+      lineBold = true;
+    }
+    final bullet = RegExp(r'^(\s*)[-*•]\s+').firstMatch(line);
+    if (bullet != null) line = '${bullet.group(1)}• ${line.substring(bullet.end)}';
+    final parts = line.split('**');
+    if (parts.length.isEven) {
+      // An unmatched ** is not formatting: put it back.
+      final last = parts.removeLast();
+      parts[parts.length - 1] = '${parts.last}**$last';
+    }
+    for (final (j, part) in parts.indexed) {
+      if (part.isEmpty) continue;
+      final isBold = lineBold || j.isOdd; // odd pieces sit between a ** pair
+      // *text* (italic) has its asterisks removed; a lone * (as in 5 * 2) stays.
+      var at = 0;
+      for (final m in _italic.allMatches(part)) {
+        if (m.start > at) spans.add(TextSpan(text: part.substring(at, m.start).replaceAll('`', ''), style: isBold ? bold : null));
+        spans.add(TextSpan(text: m.group(1)!.replaceAll('`', ''), style: TextStyle(fontStyle: FontStyle.italic, fontWeight: isBold ? FontWeight.w700 : null)));
+        at = m.end;
+      }
+      if (at < part.length) spans.add(TextSpan(text: part.substring(at).replaceAll('`', ''), style: isBold ? bold : null));
+    }
+    if (i < lines.length - 1) spans.add(const TextSpan(text: '\n'));
+  }
+  return spans;
+}
+
 class CoachScreen extends StatefulWidget {
   const CoachScreen({super.key, this.active = true});
   final bool active;
@@ -121,7 +163,9 @@ class _CoachScreenState extends State<CoachScreen> {
                 borderRadius: BorderRadius.circular(16),
                 border: m['fromUser'] == true ? null : Border.all(color: theme.colorScheme.outlineVariant),
               ),
-              child: Text(m['text'] as String, style: TextStyle(color: m['fromUser'] == true ? theme.colorScheme.onPrimary : null)),
+              child: m['fromUser'] == true
+                  ? Text(m['text'] as String, style: TextStyle(color: theme.colorScheme.onPrimary))
+                  : Text.rich(TextSpan(children: coachReplySpans(m['text'] as String))),
             ),
           ),
           if (m['lessons'] case final List<CoachLesson> lessons when lessons.isNotEmpty)
@@ -164,6 +208,14 @@ class _CoachScreenState extends State<CoachScreen> {
             ),
           ],
         ),
+        // The full "used your free AI interactions" card sits above the conversation, out of sight after a few
+        // messages; without this line Send just stays grey with no reason given.
+        if (!context.watch<Session>().aiAvailable)
+          TextButton.icon(
+            onPressed: () => openPaywall(context),
+            icon: const Icon(Icons.lock_outline, size: 18),
+            label: Text(context.t('aiLockedTitle')),
+          ),
       ],
     );
   }

@@ -11,7 +11,8 @@ public sealed record MacroInputs(
     MacroPreference Preference,
     double? ProvidedReferenceWeightKg = null,
     ExerciseType? ExerciseType = null,
-    int? ExerciseSessionsPerWeek = null);
+    int? ExerciseSessionsPerWeek = null,
+    bool Recomposition = false);
 
 /// <summary>
 /// Balanced Macro Personalization Engine (spec v1.1). Order of operations, no fixed macro percentages:
@@ -54,6 +55,14 @@ public static class MacroCalculator
         explanation.Add(new(methodCode, ("weight", Format(referenceWeight))));
 
         var personalised = rule.ProteinGramsPerKg;
+        if (input.Recomposition && rules.RecompositionProteinGramsPerKg > personalised)
+        {
+            // The goal (not a preference) sets protein: keeping muscle while losing fat needs the top of the range.
+            personalised = rules.RecompositionProteinGramsPerKg;
+            rationale.Add("protein_recomposition");
+            explanation.Add(new("protein_recomposition", ("perKg", Format(personalised))));
+        }
+
         if (input.AgeYears >= rules.OlderAdultAgeYears && rules.OlderAdultProteinIncrementGramsPerKg > 0)
         {
             personalised += rules.OlderAdultProteinIncrementGramsPerKg;
@@ -85,7 +94,7 @@ public static class MacroCalculator
         if (personalised > rules.ProteinGramsPerKgMaximum)
         {
             rationale.Add("protein_limited_to_validated_maximum");
-            if (exerciseIncrement > 0)
+            if (exerciseIncrement > 0 && rules.ProteinGramsPerKgMaximumWithReview > factor)
             {
                 // Review path for active users: suggested, never applied without professional review.
                 var suggested = Math.Min(personalised, rules.ProteinGramsPerKgMaximumWithReview);
@@ -103,6 +112,14 @@ public static class MacroCalculator
 
         // --- 2. Fat ---------------------------------------------------------------------
         var fat = RoundGrams(kcal * rule.FatFractionOfEnergy / NutritionRuleSet.KcalPerGramFat);
+        var fatPerKgMinGrams = (int)Math.Ceiling(referenceWeight * rules.FatMinimumGramsPerKg);
+        if (fat < fatPerKgMinGrams)
+        {
+            // Enough fat for hormones and fat-soluble vitamins, even when calories are low.
+            fat = fatPerKgMinGrams;
+            flags.Add("fat_minimum_applied");
+            explanation.Add(new("fat_minimum_per_kg", ("fat", fat), ("perKg", Format(rules.FatMinimumGramsPerKg))));
+        }
 
         // --- 3. Carbohydrate (remainder) -------------------------------------------------
         var carb = Remainder(kcal, protein, fat);
@@ -122,7 +139,7 @@ public static class MacroCalculator
 
             if (rules.AllowValidatedAlternativeDistribution)
             {
-                var fatMinGrams = (int)Math.Ceiling(kcal * rules.FatFractionOfEnergyMinimum / NutritionRuleSet.KcalPerGramFat);
+                var fatMinGrams = Math.Max((int)Math.Ceiling(kcal * rules.FatFractionOfEnergyMinimum / NutritionRuleSet.KcalPerGramFat), fatPerKgMinGrams);
                 var fatMaxGrams = (int)Math.Floor(kcal * rules.FatFractionOfEnergyMaximum / NutritionRuleSet.KcalPerGramFat);
                 var proteinMinGrams = (int)Math.Ceiling(referenceWeight * rules.ProteinGramsPerKgMinimum);
                 var proteinMaxGrams = (int)Math.Floor(referenceWeight * rules.ProteinGramsPerKgMaximum);

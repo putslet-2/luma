@@ -33,8 +33,8 @@ public class NutritionCalculationServiceTests
         Assert.NotNull(r.Target);
         Assert.Equal(1780, r.Estimates!.BmrKcal);
         Assert.Equal(2759, r.Estimates.TdeeKcal); // 1780 x 1.55
-        // deficit = min(15% of TDEE, 500) = 413.85 -> 2345.15 -> rounded to 10
-        Assert.Equal(2350, r.Target!.DailyCalories);
+        // deficit = min(20% of TDEE, 500) = 500 (20% is 551.8) -> 2259 -> rounded to 10
+        Assert.Equal(2260, r.Target!.DailyCalories);
         Assert.Contains(r.Explanation, e => e.Code == "goal_gradual_deficit");
     }
 
@@ -116,14 +116,14 @@ public class NutritionCalculationServiceTests
     public void Range_DefaultIsFivePercentEachSide()
     {
         var t = Calc(Adult()).Target!;
-        Assert.Equal(2230, t.MinimumCaloriesInRange);
-        Assert.Equal(2470, t.MaximumCaloriesInRange);
+        Assert.Equal(2150, t.MinimumCaloriesInRange);
+        Assert.Equal(2370, t.MaximumCaloriesInRange);
     }
 
     [Theory]
-    [InlineData(300, 2650)]
-    [InlineData(1000, 2650)]   // clamped to +300
-    [InlineData(-100, 2250)]
+    [InlineData(300, 2560)]
+    [InlineData(1000, 2560)]   // clamped to +300
+    [InlineData(-100, 2160)]
     public void AcceptedReviewAdjustment_IsAppliedAndBounded(int adjustment, int expected) =>
         Assert.Equal(expected, Calc(Adult(), adjustment).Target!.DailyCalories);
 

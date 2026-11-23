@@ -12,7 +12,7 @@ namespace Luma.Nutrition;
 /// </summary>
 public sealed class NutritionRuleSet
 {
-    public string Version { get; set; } = "2026.11.1-draft";
+    public string Version { get; set; } = "2026.11.4-draft";
     public bool ClinicallyReviewed { get; set; }
     public string? ReviewedBy { get; set; }
     public DateOnly? ReviewedOn { get; set; }
@@ -69,8 +69,15 @@ public sealed class NutritionRuleSet
     };
 
     /// <summary>Weight-loss deficit as a fraction of TDEE, capped by <see cref="MaximumWeightLossDeficitKcal"/>.</summary>
-    public double WeightLossDeficitFraction { get; set; } = 0.15;
+    /// <summary>2026.11.4: 20 % (was 15 %), still capped at 500 kcal and never below the floors.</summary>
+    public double WeightLossDeficitFraction { get; set; } = 0.20;
     public int MaximumWeightLossDeficitKcal { get; set; } = 500;
+
+    /// <summary>Body recomposition: a smaller deficit than weight loss (fraction of TDEE, capped), so training can
+    /// be supported while fat is lost slowly. All weight-loss safety rules apply to it too. 2026.11.3: 10 % (the
+    /// common "slow weight loss" setting), capped at 300 kcal.</summary>
+    public double RecompositionDeficitFraction { get; set; } = 0.10;
+    public int MaximumRecompositionDeficitKcal { get; set; } = 300;
 
     public double WeightGainSurplusFraction { get; set; } = 0.10;
     public int MaximumWeightGainSurplusKcal { get; set; } = 300;
@@ -102,19 +109,26 @@ public sealed class NutritionRuleSet
     /// a configuration outside them is rejected as an unsupported combination, never calculated.</summary>
     public Dictionary<MacroPreference, MacroDistributionRule> MacroDistributions { get; set; } = new()
     {
-        [MacroPreference.Balanced] = new() { ProteinGramsPerKg = 1.2, FatFractionOfEnergy = 0.30 },
-        [MacroPreference.HigherProtein] = new() { ProteinGramsPerKg = 1.6, FatFractionOfEnergy = 0.30 },
-        [MacroPreference.LowerCarbohydrate] = new() { ProteinGramsPerKg = 1.4, FatFractionOfEnergy = 0.35 },
-        [MacroPreference.HigherCarbohydrate] = new() { ProteinGramsPerKg = 1.2, FatFractionOfEnergy = 0.25 },
+        // 2026.11.4: protein 2.2 g/kg (about 1 g/lb) of reference weight for everyone, decided by the product owner.
+        // When calories are too low to fit it with minimum fat and the carbohydrate reference, validated alternatives
+        // lower it (never below the minimum) and say so.
+        [MacroPreference.Balanced] = new() { ProteinGramsPerKg = 2.2, FatFractionOfEnergy = 0.30 },
+        [MacroPreference.HigherProtein] = new() { ProteinGramsPerKg = 2.2, FatFractionOfEnergy = 0.30 },
+        [MacroPreference.LowerCarbohydrate] = new() { ProteinGramsPerKg = 2.2, FatFractionOfEnergy = 0.35 },
+        [MacroPreference.HigherCarbohydrate] = new() { ProteinGramsPerKg = 2.2, FatFractionOfEnergy = 0.25 },
     };
 
     /// <summary>Validated protein range for adults pursuing weight management (g per kg reference weight).</summary>
     public double ProteinGramsPerKgMinimum { get; set; } = 1.2;
-    public double ProteinGramsPerKgMaximum { get; set; } = 1.6;
+    public double ProteinGramsPerKgMaximum { get; set; } = 2.2; // 1.6 until 2026.11.3
+
+    /// <summary>Body recomposition starts protein here (g/kg reference weight). It must sit inside the validated range
+    /// above; anything else is an unsupported combination.</summary>
+    public double RecompositionProteinGramsPerKg { get; set; } = 2.2;
 
     /// <summary>Above the standard maximum, active users get a review item up to this value; it is never
     /// applied automatically.</summary>
-    public double ProteinGramsPerKgMaximumWithReview { get; set; } = 2.0;
+    public double ProteinGramsPerKgMaximumWithReview { get; set; } = 2.2; // equal to the maximum: no review path above it
 
     /// <summary>Personalisation: added to the preference's g/kg from this age (older adults).</summary>
     public int OlderAdultAgeYears { get; set; } = 65;
@@ -146,6 +160,10 @@ public sealed class NutritionRuleSet
 
     /// <summary>Validated fat range (fraction of energy). Default per preference above; Balanced = 30 %.</summary>
     public double FatFractionOfEnergyMinimum { get; set; } = 0.20;
+
+    /// <summary>2026.11.3: fat is never below this many grams per kg of reference weight (about 0.25 g/lb), whatever
+    /// the share of energy. 0 turns the check off.</summary>
+    public double FatMinimumGramsPerKg { get; set; } = 0.5;
     public double FatFractionOfEnergyMaximum { get; set; } = 0.35;
 
     /// <summary>EFSA reference intake range for carbohydrate (fraction of energy). Used as a reference only.</summary>

@@ -91,6 +91,21 @@ public static partial class ExplanationText
         ["goal_gradual_deficit"] = (
             "For gradual, sustainable weight loss, the target is about {deficit} kcal below your estimated daily use.",
             "Para uma perda de peso gradual e sustentável, a meta fica cerca de {deficit} kcal abaixo do seu gasto diário estimado."),
+        ["goal_recomposition"] = (
+            "To lose fat while keeping or building muscle, the target is only about {deficit} kcal below your estimated daily use — a smaller gap than for weight loss, so you have energy to train.",
+            "Para perder gordura mantendo ou ganhando músculo, a meta fica só cerca de {deficit} kcal abaixo do seu gasto diário estimado — menos do que para perder peso, para você ter energia para treinar."),
+        ["recomposition_strength_training"] = (
+            "This works best with strength training 2–3 times a week. Your weight may change slowly or stay the same while your body changes: measurements like your waist show progress better than the scale.",
+            "Isso funciona melhor com musculação 2 a 3 vezes por semana. Seu peso pode mudar devagar ou ficar igual enquanto o corpo muda: medidas como a cintura mostram o progresso melhor do que a balança."),
+        ["fat_minimum_per_kg"] = (
+            "Fat is kept at {fat} g or more ({perKg} g per kg) — your body needs some fat every day, even when eating less.",
+            "A gordura fica em {fat} g ou mais ({perKg} g por kg) — o corpo precisa de um pouco de gordura todos os dias, mesmo comendo menos."),
+        ["protein_recomposition"] = (
+            "Because your goal is to keep and build muscle, protein starts at {perKg} g/kg, the top of the range Luma uses.",
+            "Como seu objetivo é manter e ganhar músculo, a proteína começa em {perKg} g/kg, o topo da faixa que a Luma usa."),
+        ["review_recomposition_weight_steady"] = (
+            "Your weight is changing slowly, which is expected when you're building muscle and losing fat. No change to your target — keep an eye on your waist measurement and how your clothes fit.",
+            "Seu peso está mudando devagar, o que é esperado quando você ganha músculo e perde gordura. Sem mudança na meta — acompanhe a medida da cintura e como as roupas servem."),
         ["goal_gradual_surplus"] = (
             "For gradual weight gain, the target is about {surplus} kcal above your estimated daily use.",
             "Para um ganho de peso gradual, a meta fica cerca de {surplus} kcal acima do seu gasto diário estimado."),

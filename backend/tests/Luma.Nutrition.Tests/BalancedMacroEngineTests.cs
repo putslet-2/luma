@@ -6,6 +6,10 @@ namespace Luma.Nutrition.Tests;
 /// <summary>Balanced Macro Personalization Engine, spec v1.1 (calculation 1.1.0, rule set 2026.11.1-draft).</summary>
 public class BalancedMacroEngineTests
 {
+    // Engine mechanics are tested with the spec v1.1 protein starting points (see TestData.SpecV11Distributions).
+    private static NutritionCalculationResult Calc(NutritionProfile profile, int adjustment = 0, NutritionRuleSet? rules = null) =>
+        TestData.Calc(profile, adjustment, rules ?? SpecV11Rules());
+
     private static MacroCalculationResult Macros(NutritionProfile p, NutritionRuleSet? rules = null)
     {
         var r = Calc(p, rules: rules);
@@ -31,8 +35,8 @@ public class BalancedMacroEngineTests
     public void RuleSetAndCalculationVersions_AreBumped()
     {
         var r = Calc(Adult());
-        Assert.Equal("1.1.0", r.CalculationVersion);
-        Assert.Equal("2026.11.1-draft", r.RuleSetVersion);
+        Assert.Equal("1.4.0", r.CalculationVersion);
+        Assert.Equal("2026.11.4-draft", r.RuleSetVersion);
         Assert.False(r.RuleSetClinicallyReviewed);
     }
 
@@ -210,7 +214,7 @@ public class BalancedMacroEngineTests
     [Fact]
     public void ReviewSuggestion_IsCappedAtReviewMaximum()
     {
-        var rules = new NutritionRuleSet();
+        var rules = new NutritionRuleSet { MacroDistributions = SpecV11Distributions(), ProteinGramsPerKgMaximum = 1.6, ProteinGramsPerKgMaximumWithReview = 2.0, RecompositionProteinGramsPerKg = 1.6, WeightLossDeficitFraction = 0.15 };
         rules.ExerciseProteinIncrementGramsPerKg[ExerciseType.Strength] = 0.8;
         var m = Macros(Adult(age: 70, macro: MacroPreference.HigherProtein) with { ExerciseType = ExerciseType.Strength, ExerciseSessionsPerWeek = 5 }, rules);
         Assert.Equal(2.0, m.ProteinReview!.SuggestedGramsPerKg);
@@ -244,7 +248,7 @@ public class BalancedMacroEngineTests
     [InlineData(0.20, 62, true)]
     public void Fat_IsConfigurableInsideItsRange(double fraction, int expected, bool alternative)
     {
-        var rules = new NutritionRuleSet();
+        var rules = new NutritionRuleSet { MacroDistributions = SpecV11Distributions(), ProteinGramsPerKgMaximum = 1.6, ProteinGramsPerKgMaximumWithReview = 2.0, RecompositionProteinGramsPerKg = 1.6, WeightLossDeficitFraction = 0.15 };
         rules.MacroDistributions[MacroPreference.Balanced] = new MacroDistributionRule { ProteinGramsPerKg = 1.2, FatFractionOfEnergy = fraction };
         var m = Macros(Adult(), rules);
         Assert.Equal(fraction * 100, m.ConfiguredFatPercentOfEnergy, 6);
@@ -261,7 +265,7 @@ public class BalancedMacroEngineTests
         Assert.Equal(MacroReferenceStatus.WithinReference, m.ReferenceStatus);
         Assert.True(m.IsPrescriptive);
         Assert.Empty(m.Flags);
-        Assert.Equal(new PercentRange(45, 60, new NutritionRuleSet().CarbohydrateReferenceSource), m.CarbohydrateReferencePercent);
+        Assert.Equal(new PercentRange(45, 60, new NutritionRuleSet { MacroDistributions = SpecV11Distributions(), ProteinGramsPerKgMaximum = 1.6, ProteinGramsPerKgMaximumWithReview = 2.0, RecompositionProteinGramsPerKg = 1.6, WeightLossDeficitFraction = 0.15 }.CarbohydrateReferenceSource), m.CarbohydrateReferencePercent);
     }
 
     [Fact]
@@ -269,7 +273,7 @@ public class BalancedMacroEngineTests
     {
         Assert.Equal(25, Macros(Adult()).FibreGrams);
         Assert.Equal(25, Macros(Adult(goal: PrimaryGoal.GainWeight, activity: ActivityLevel.ExtraActive)).FibreGrams);
-        var rules = new NutritionRuleSet { FibreGramsPerDay = 30 };
+        var rules = new NutritionRuleSet { MacroDistributions = SpecV11Distributions(), ProteinGramsPerKgMaximum = 1.6, ProteinGramsPerKgMaximumWithReview = 2.0, RecompositionProteinGramsPerKg = 1.6, WeightLossDeficitFraction = 0.15, FibreGramsPerDay = 30 };
         var m = Macros(Adult(), rules);
         Assert.Equal(30, m.FibreGrams);
         Assert.Equal(316, m.CarbohydrateGrams); // fibre doesn't move the three macros
@@ -283,13 +287,15 @@ public class BalancedMacroEngineTests
         var r = Calc(SmallEnergyHighProtein());
         var m = r.Macros!;
         Assert.Equal(1470, m.EnergyKcal);
-        Assert.Equal(120, m.ProteinGrams); // protein kept
-        Assert.Equal(36, m.FatGrams);      // 30 % -> 22 %, still >= 20 %
-        Assert.Equal(167, m.CarbohydrateGrams);
+        // Fat goes down first but stops at 0.5 g/kg (38 g for 75 kg, rule set 2026.11.3), then protein moves a little
+        // inside its validated range (1.6 -> 1.55 g/kg) so carbohydrate reaches the reference.
+        Assert.Equal(116, m.ProteinGrams);
+        Assert.Equal(38, m.FatGrams);
+        Assert.Equal(166, m.CarbohydrateGrams);
         Assert.Equal(MacroReferenceStatus.AdjustedWithinRules, m.ReferenceStatus);
         Assert.True(m.IsPrescriptive);
         Assert.Contains("carbohydrate_below_reference", m.Flags);
-        Assert.Equal(["fat_share_changed"], m.AlternativesApplied);
+        Assert.Equal(["fat_share_changed", "protein_factor_changed"], m.AlternativesApplied);
         Assert.InRange(m.CarbohydratePercentOfEnergy, 45, 60);
         Assert.Contains(r.Explanation, e => e.Code == "carbohydrate_below_reference");
         Assert.Contains(r.Explanation, e => e.Code == "macro_alternative_fat");
@@ -298,7 +304,7 @@ public class BalancedMacroEngineTests
     [Fact]
     public void CarbohydrateAboveReference_RaisesFatInsideItsRange()
     {
-        var rules = new NutritionRuleSet { CarbohydrateReferenceMaximumFraction = 0.50 };
+        var rules = new NutritionRuleSet { MacroDistributions = SpecV11Distributions(), ProteinGramsPerKgMaximum = 1.6, ProteinGramsPerKgMaximumWithReview = 2.0, RecompositionProteinGramsPerKg = 1.6, WeightLossDeficitFraction = 0.15, CarbohydrateReferenceMaximumFraction = 0.50 };
         var m = Macros(Adult(), rules);
         Assert.Equal(89, m.FatGrams);
         Assert.Equal(291, m.CarbohydrateGrams);
@@ -309,7 +315,7 @@ public class BalancedMacroEngineTests
     [Fact]
     public void WhenFatIsNotEnough_ProteinMovesOnlyInsideItsRange()
     {
-        var rules = new NutritionRuleSet { CarbohydrateReferenceMinimumFraction = 0.60, CarbohydrateReferenceMaximumFraction = 0.65 };
+        var rules = new NutritionRuleSet { MacroDistributions = SpecV11Distributions(), ProteinGramsPerKgMaximum = 1.6, ProteinGramsPerKgMaximumWithReview = 2.0, RecompositionProteinGramsPerKg = 1.6, WeightLossDeficitFraction = 0.15, CarbohydrateReferenceMinimumFraction = 0.60, CarbohydrateReferenceMaximumFraction = 0.65 };
         var m = Macros(Adult(macro: MacroPreference.HigherProtein), rules);
         Assert.Equal(["fat_share_changed", "protein_factor_changed"], m.AlternativesApplied);
         Assert.Equal(53, m.FatGrams);      // fat at its 20 % floor
@@ -323,7 +329,7 @@ public class BalancedMacroEngineTests
     [Fact]
     public void NoValidatedAlternative_IsNonPrescriptive_AndValuesAreNotForced()
     {
-        var rules = new NutritionRuleSet { CarbohydrateReferenceMinimumFraction = 0.65, CarbohydrateReferenceMaximumFraction = 0.70 };
+        var rules = new NutritionRuleSet { MacroDistributions = SpecV11Distributions(), ProteinGramsPerKgMaximum = 1.6, ProteinGramsPerKgMaximumWithReview = 2.0, RecompositionProteinGramsPerKg = 1.6, WeightLossDeficitFraction = 0.15, CarbohydrateReferenceMinimumFraction = 0.65, CarbohydrateReferenceMaximumFraction = 0.70 };
         var r = Calc(Adult(macro: MacroPreference.HigherProtein), rules: rules);
         var m = r.Macros!;
         Assert.Equal(SafetyStatus.Approved, r.SafetyStatus); // calories are unaffected
@@ -339,7 +345,7 @@ public class BalancedMacroEngineTests
     [Fact]
     public void AlternativesDisabled_FlagsAndGoesNonPrescriptive()
     {
-        var rules = new NutritionRuleSet { AllowValidatedAlternativeDistribution = false };
+        var rules = new NutritionRuleSet { MacroDistributions = SpecV11Distributions(), ProteinGramsPerKgMaximum = 1.6, ProteinGramsPerKgMaximumWithReview = 2.0, RecompositionProteinGramsPerKg = 1.6, WeightLossDeficitFraction = 0.15, AllowValidatedAlternativeDistribution = false };
         var m = Macros(SmallEnergyHighProtein(), rules);
         Assert.Equal(MacroReferenceStatus.OutsideReference, m.ReferenceStatus);
         Assert.Empty(m.AlternativesApplied);
@@ -352,7 +358,7 @@ public class BalancedMacroEngineTests
     public void ExactlyAtReferenceBounds_IsWithinReference()
     {
         // 2350 kcal, 96 g protein, carbohydrate reference set exactly at the computed 53.8 %.
-        var rules = new NutritionRuleSet { CarbohydrateReferenceMinimumFraction = 316 * 4 / 2350.0, CarbohydrateReferenceMaximumFraction = 316 * 4 / 2350.0 };
+        var rules = new NutritionRuleSet { MacroDistributions = SpecV11Distributions(), ProteinGramsPerKgMaximum = 1.6, ProteinGramsPerKgMaximumWithReview = 2.0, RecompositionProteinGramsPerKg = 1.6, WeightLossDeficitFraction = 0.15, CarbohydrateReferenceMinimumFraction = 316 * 4 / 2350.0, CarbohydrateReferenceMaximumFraction = 316 * 4 / 2350.0 };
         var m = Macros(Adult(), rules);
         Assert.Equal(316, m.CarbohydrateGrams);
         Assert.Equal(MacroReferenceStatus.WithinReference, m.ReferenceStatus);
@@ -365,7 +371,7 @@ public class BalancedMacroEngineTests
     {
         Assert.Equal(3, MacroCalculator.RoundGrams(2.5));
         Assert.Equal(107, MacroCalculator.RoundGrams(106.5));
-        var rules = new NutritionRuleSet();
+        var rules = new NutritionRuleSet { MacroDistributions = SpecV11Distributions(), ProteinGramsPerKgMaximum = 1.6, ProteinGramsPerKgMaximumWithReview = 2.0, RecompositionProteinGramsPerKg = 1.6, WeightLossDeficitFraction = 0.15 };
         rules.MacroDistributions[MacroPreference.Balanced] = new MacroDistributionRule { ProteinGramsPerKg = 1.5, FatFractionOfEnergy = 0.30 };
         Assert.Equal(107, Macros(Adult() with { ReferenceWeightKg = 71 }, rules).ProteinGrams); // 71 x 1.5 = 106.5
     }
@@ -426,7 +432,7 @@ public class BalancedMacroEngineTests
     [Fact]
     public void ReferenceWeightEqualToCurrentWeight_IsRejectedWithObesity()
     {
-        var rules = new NutritionRuleSet { ReferenceWeightMaximumBmi = 50 }; // so only the obesity rule applies
+        var rules = new NutritionRuleSet { MacroDistributions = SpecV11Distributions(), ProteinGramsPerKgMaximum = 1.6, ProteinGramsPerKgMaximumWithReview = 2.0, RecompositionProteinGramsPerKg = 1.6, WeightLossDeficitFraction = 0.15, ReferenceWeightMaximumBmi = 50 }; // so only the obesity rule applies
         var r = Calc(Adult(heightCm: 175, weightKg: 140) with { ReferenceWeightKg = 140 }, rules: rules);
         Assert.Equal(SafetyStatus.InvalidInput, r.SafetyStatus);
         Assert.Contains(r.ValidationErrors, e => e.Code == "must_be_below_current_weight_with_obesity");
@@ -471,7 +477,7 @@ public class BalancedMacroEngineTests
     [InlineData(1.2, 0.15)] // fat below 20 %
     public void PreferenceOutsideValidatedRanges_IsRejected(double proteinPerKg, double fat)
     {
-        var rules = new NutritionRuleSet();
+        var rules = new NutritionRuleSet { MacroDistributions = SpecV11Distributions(), ProteinGramsPerKgMaximum = 1.6, ProteinGramsPerKgMaximumWithReview = 2.0, RecompositionProteinGramsPerKg = 1.6, WeightLossDeficitFraction = 0.15 };
         rules.MacroDistributions[MacroPreference.LowerCarbohydrate] = new MacroDistributionRule { ProteinGramsPerKg = proteinPerKg, FatFractionOfEnergy = fat };
         var r = Calc(Adult(macro: MacroPreference.LowerCarbohydrate), rules: rules);
         Assert.Equal(SafetyStatus.InvalidInput, r.SafetyStatus);
@@ -482,14 +488,14 @@ public class BalancedMacroEngineTests
     [Fact]
     public void IncoherentRuleRanges_AreRejected()
     {
-        var rules = new NutritionRuleSet { FatFractionOfEnergyMinimum = 0.40, FatFractionOfEnergyMaximum = 0.30 };
+        var rules = new NutritionRuleSet { MacroDistributions = SpecV11Distributions(), ProteinGramsPerKgMaximum = 1.6, ProteinGramsPerKgMaximumWithReview = 2.0, RecompositionProteinGramsPerKg = 1.6, WeightLossDeficitFraction = 0.15, FatFractionOfEnergyMinimum = 0.40, FatFractionOfEnergyMaximum = 0.30 };
         Assert.Contains(Calc(Adult(), rules: rules).ValidationErrors, e => e.Code == "distribution_outside_validated_range");
     }
 
     [Fact]
     public void PreferenceWithoutDistribution_IsRejected()
     {
-        var rules = new NutritionRuleSet();
+        var rules = new NutritionRuleSet { MacroDistributions = SpecV11Distributions(), ProteinGramsPerKgMaximum = 1.6, ProteinGramsPerKgMaximumWithReview = 2.0, RecompositionProteinGramsPerKg = 1.6, WeightLossDeficitFraction = 0.15 };
         rules.MacroDistributions.Remove(MacroPreference.HigherCarbohydrate);
         Assert.Contains(Calc(Adult(macro: MacroPreference.HigherCarbohydrate), rules: rules).ValidationErrors, e => e.Code == "no_distribution_configured");
     }
@@ -537,8 +543,8 @@ public class BalancedMacroEngineTests
     [Fact]
     public void EveryNewExplanationCode_HasEnglishAndPortugueseText()
     {
-        var withNarrowRange = new NutritionRuleSet { CarbohydrateReferenceMinimumFraction = 0.65, CarbohydrateReferenceMaximumFraction = 0.70 };
-        var withLowMax = new NutritionRuleSet { CarbohydrateReferenceMaximumFraction = 0.50 };
+        var withNarrowRange = new NutritionRuleSet { MacroDistributions = SpecV11Distributions(), ProteinGramsPerKgMaximum = 1.6, ProteinGramsPerKgMaximumWithReview = 2.0, RecompositionProteinGramsPerKg = 1.6, WeightLossDeficitFraction = 0.15, CarbohydrateReferenceMinimumFraction = 0.65, CarbohydrateReferenceMaximumFraction = 0.70 };
+        var withLowMax = new NutritionRuleSet { MacroDistributions = SpecV11Distributions(), ProteinGramsPerKgMaximum = 1.6, ProteinGramsPerKgMaximumWithReview = 2.0, RecompositionProteinGramsPerKg = 1.6, WeightLossDeficitFraction = 0.15, CarbohydrateReferenceMaximumFraction = 0.50 };
         var results = new[]
         {
             Calc(Adult()), Calc(Adult(age: 70)), Calc(Adult(age: 70, macro: MacroPreference.HigherProtein)),
@@ -547,7 +553,7 @@ public class BalancedMacroEngineTests
             Calc(Adult(macro: MacroPreference.HigherProtein) with { ExerciseType = ExerciseType.Strength, ExerciseSessionsPerWeek = 5 }),
             Calc(SmallEnergyHighProtein()), Calc(Adult(), rules: withLowMax),
             Calc(Adult(macro: MacroPreference.HigherProtein), rules: withNarrowRange),
-            Calc(Adult(macro: MacroPreference.HigherProtein), rules: new NutritionRuleSet { CarbohydrateReferenceMinimumFraction = 0.60, CarbohydrateReferenceMaximumFraction = 0.65 }),
+            Calc(Adult(macro: MacroPreference.HigherProtein), rules: new NutritionRuleSet { MacroDistributions = SpecV11Distributions(), ProteinGramsPerKgMaximum = 1.6, ProteinGramsPerKgMaximumWithReview = 2.0, RecompositionProteinGramsPerKg = 1.6, WeightLossDeficitFraction = 0.15, CarbohydrateReferenceMinimumFraction = 0.60, CarbohydrateReferenceMaximumFraction = 0.65 }),
         };
 
         var codes = results.SelectMany(r => r.Explanation).ToList();

@@ -51,20 +51,20 @@ public class BalancedMacroApiTests(LumaApiFactory api)
         var c = await api.NewUserAsync();
         var t = (await PutProfile(c, Profiles.Metric(api.Clock.Today), "balanced-default")).GetProperty("target");
 
-        Assert.Equal(96, t.GetProperty("proteinGrams").GetInt32());
-        Assert.Equal(78, t.GetProperty("fatGrams").GetInt32());
-        Assert.Equal(316, t.GetProperty("carbohydrateGrams").GetInt32());
+        Assert.Equal(176, t.GetProperty("proteinGrams").GetInt32()); // 2.2 g/kg x 80 kg (rule set 2026.11.4)
+        Assert.Equal(59, t.GetProperty("fatGrams").GetInt32()); // lowered from 30 % so carbohydrate reaches 45 %
+        Assert.Equal(256, t.GetProperty("carbohydrateGrams").GetInt32()); // the remaining energy, 45 % of 2260
         Assert.Equal(25, t.GetProperty("fibreGrams").GetInt32());
 
         var m = t.GetProperty("macros");
         Assert.Equal("Balanced", m.GetProperty("strategy").GetString());
-        Assert.Equal("WithinReference", m.GetProperty("referenceStatus").GetString());
+        Assert.Equal("AdjustedWithinRules", m.GetProperty("referenceStatus").GetString()); // fat moved to fit the carbohydrate reference
         Assert.True(m.GetProperty("isPrescriptive").GetBoolean());
-        Assert.Equal(2350, m.GetProperty("macroEnergyKcal").GetInt32());
+        Assert.Equal(2259, m.GetProperty("macroEnergyKcal").GetInt32());
         var basis = m.GetProperty("proteinBasis");
         Assert.Equal(80, basis.GetProperty("referenceWeightKg").GetDouble());
         Assert.Equal("CurrentWeight", basis.GetProperty("method").GetString());
-        Assert.Equal(1.2, basis.GetProperty("appliedGramsPerKg").GetDouble());
+        Assert.Equal(2.2, basis.GetProperty("appliedGramsPerKg").GetDouble());
         Assert.Equal(45, m.GetProperty("carbohydrateReferencePercent").GetProperty("minimum").GetDouble());
 
         // GET current rebuilds the response from the stored calculation (CalculationHistory.ResultJson).
@@ -90,9 +90,10 @@ public class BalancedMacroApiTests(LumaApiFactory api)
 
         var m = body.GetProperty("target").GetProperty("macros");
         Assert.Equal("Provided", m.GetProperty("proteinBasis").GetProperty("method").GetString());
-        Assert.Equal(1.6, m.GetProperty("proteinBasis").GetProperty("appliedGramsPerKg").GetDouble());
-        Assert.Equal(1.9, m.GetProperty("proteinReview").GetProperty("suggestedGramsPerKg").GetDouble());
-        Assert.Contains("protein_review_available", m.GetProperty("flags").EnumerateArray().Select(f => f.GetString()));
+        Assert.Equal(2.2, m.GetProperty("proteinBasis").GetProperty("appliedGramsPerKg").GetDouble());
+        // 2.2 g/kg is already the maximum (rule set 2026.11.4), so training offers no higher review option.
+        Assert.True(!m.TryGetProperty("proteinReview", out var review) || review.ValueKind == JsonValueKind.Null);
+        Assert.DoesNotContain("protein_review_available", m.GetProperty("flags").EnumerateArray().Select(f => f.GetString()));
 
         var again = await c.GetFromJsonAsync<JsonElement>("/api/profile", Json);
         Assert.Equal("Strength", again.GetProperty("exerciseType").GetString());
@@ -169,7 +170,7 @@ public class BalancedMacroApiTests(LumaApiFactory api)
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         var macros = (await res.Content.ReadFromJsonAsync<JsonElement>(Json)).GetProperty("contextUsed").GetProperty("officialMacros");
         await SaveExample("coach-official-macros", macros);
-        Assert.Equal(128, macros.GetProperty("proteinGrams").GetInt32()); // 85 kg x 1.5 g/kg
+        Assert.Equal(187, macros.GetProperty("proteinGrams").GetInt32()); // 85 kg x 2.2 g/kg
         Assert.Equal("Provided", macros.GetProperty("referenceWeightMethod").GetString());
         Assert.True(macros.GetProperty("isPrescriptive").GetBoolean());
 
@@ -223,7 +224,8 @@ public class BalancedMacroApiTests(LumaApiFactory api)
         var free = await Current(c);
         Assert.Equal("Balanced", Strategy(free));
         Assert.Contains("macro_strategy_requires_premium", free.GetProperty("explanationCodes").EnumerateArray().Select(e => e.GetString()));
-        Assert.True(free.GetProperty("proteinGrams").GetInt32() < premium.GetProperty("proteinGrams").GetInt32());
+        // Since rule set 2026.11.2 Balanced also starts at 1.6 g/kg, so the fallback is shown by the strategy, not by less protein.
+        Assert.True(free.GetProperty("proteinGrams").GetInt32() <= premium.GetProperty("proteinGrams").GetInt32());
         // Calories don't depend on the strategy; macros still add up.
         Assert.Equal(premium.GetProperty("dailyCalories").GetInt32(), free.GetProperty("dailyCalories").GetInt32());
 

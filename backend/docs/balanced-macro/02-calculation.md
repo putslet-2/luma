@@ -1,7 +1,7 @@
 # Balanced Macro Personalization Engine — calculation documentation
 
 Spec: *LUMA — Balanced Macro Personalization Engine, Implementation Specification v1.1*.
-Engine: `Luma.Nutrition` · calculation version **1.1.0** · rule set **2026.11.1-draft** (not clinically reviewed).
+Engine: `Luma.Nutrition` · calculation version **1.4.0** · rule set **2026.11.4-draft** (not clinically reviewed).
 
 Code: [`MacroCalculator.cs`](../../src/Luma.Nutrition/MacroCalculator.cs) (called by
 `NutritionCalculationService` step 10) · rules: [`NutritionRuleSet.cs`](../../src/Luma.Nutrition/NutritionRuleSet.cs) ·
@@ -42,21 +42,26 @@ reference weight =
     w(BMI 25) + 0.25 × (current − w(BMI 25))          if BMI > 30   (adjusted body weight; never current weight)
   rounded to 0.1 kg
 
-factor (g/kg) = preference base
+factor (g/kg) = preference base, raised to 1.6 for the body recomposition goal
               + 0.2   if age ≥ 65
               + exercise increment if sessions/week ≥ 2:  Endurance 0.1 · Mixed 0.2 · Strength 0.3
-applied factor = clamp(factor, 1.2, 1.6)
+applied factor = clamp(factor, 1.2, 2.2)   (maximum 1.6 before 2026.11.4)
 protein g      = round(reference weight × applied factor)
 ```
 
 | Preference | Base g/kg | Fat % energy |
 |---|---|---|
-| **Balanced (default)** | 1.2 | 30 % |
-| Higher protein | 1.6 | 30 % |
-| Lower carbohydrate | 1.4 | 35 % |
-| Higher carbohydrate | 1.2 | 25 % |
+| **Balanced (default)** | 2.2 | 30 % |
+| Higher protein | 2.2 | 30 % |
+| Lower carbohydrate | 2.2 | 35 % |
+| Higher carbohydrate | 2.2 | 25 % |
 
-**Review path above 1.6 g/kg.** If the personalised factor exceeds 1.6 *because of exercise*, the result carries
+Since rule set 2026.11.2 protein starts at the top of the validated range for everyone (2.2 g/kg since 2026.11.4), so
+age and exercise increments no longer raise the applied factor.
+With obesity protein remains per kg of the **adjusted** weight, never the current weight.
+
+**Review path above the maximum** (inactive since 2026.11.4, where the review maximum equals the 2.2 maximum; the
+item is only produced when `ProteinGramsPerKgMaximumWithReview` is configured above the maximum). If the personalised factor exceeds 1.6 *because of exercise*, the result carries
 `proteinReview { suggestedGramsPerKg = min(factor, 2.0), suggestedProteinGrams }` and the flag
 `protein_review_available`. The applied factor stays 1.6; nothing above it is applied without professional review.
 If the excess comes only from age + preference (no training), protein is limited to 1.6 with
@@ -136,6 +141,27 @@ calculation as `ruleSetVersion`.
 | Fibre | 14 g / 1000 kcal, capped at carbohydrate | 25 g/day, separate |
 | Gram rounding | banker's | half away from zero |
 | Weekly review | ≥ 4 weigh-in days (hard-coded) | `MinimumWeighInDaysForTrend = 4` (configurable) |
+
+**2026.11.2-draft (calc 1.2.0):** protein starts at 1.6 g/kg for Balanced, Higher protein and Lower carbohydrate,
+1.4 g/kg for Higher carbohydrate (was 1.2 / 1.6 / 1.4 / 1.2). New goal *body recomposition*: deficit min(7.5 % TDEE,
+250 kcal) with all weight-loss safety rules, protein 1.6 g/kg (`RecompositionProteinGramsPerKg`, must sit in the
+validated range), and a weekly review that never cuts calories for a steady weight (only adds when losing too fast).
+Note: Higher protein (Premium) now starts at the same protein as Balanced — the styles differ only in fat/carbohydrate
+until the Premium styles are redesigned.
+
+**2026.11.3-draft (calc 1.3.0):** body recomposition deficit min(10 % TDEE, 300 kcal) — the common "slow weight loss"
+setting. Fat minimum 0.5 g/kg reference weight (`FatMinimumGramsPerKg`): fat is raised to it when the share of energy
+gives less, and validated alternatives never lower fat below it (protein then moves inside its own range instead).
+
+**2026.11.4-draft (calc 1.4.0):** protein 2.2 g/kg of reference weight for every style and goal
+(`ProteinGramsPerKgMaximum` = `ProteinGramsPerKgMaximumWithReview` = `RecompositionProteinGramsPerKg` = 2.2), so the
+review path above the maximum no longer appears. Weight-loss deficit min(20 % TDEE, 500 kcal) (was 15 %); floors
+unchanged. Effect (survey of 4,200 adult profiles, Balanced, BMI 20–40): at 2.2 g/kg carbohydrate often falls under
+45 %, so fat is lowered first (most weight-loss targets show `AdjustedWithinRules`); protein stays ≥ 2.1 g/kg for
+70 % of weight-loss targets, 84 % of recomposition and 94–99 % for maintain/gain; under 1.6 g/kg for 5 % of
+weight-loss targets. It is lowered most (to 1.3–1.9)
+for small, older, sedentary people — mostly women — on low-calorie targets. The protein range is still a draft and
+not clinically reviewed. Accounts keep their stored targets until the profile is saved or recalculated.
 
 Results stored before 1.1.0 have no `macros` object; their explanation codes (`macro_split`,
 `protein_uses_adjusted_weight`, …) still render. A profile save or a recalculation upgrades them.

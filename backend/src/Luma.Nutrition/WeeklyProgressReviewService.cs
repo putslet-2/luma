@@ -240,6 +240,18 @@ public sealed class WeeklyProgressReviewService(
                 }
                 break;
 
+            case PrimaryGoal.BodyRecomposition:
+                // Muscle gained while fat is lost keeps the scale steady, so a plateau is expected and never cut
+                // further. Only losing too fast (a sign the deficit is too big for training) changes the target.
+                if (-trend.Value > recentWeight * rules.MaximumLossFractionPerWeek)
+                    (delta, reason) = (rules.AdjustmentStepKcal, "review_losing_faster_than_intended");
+                else
+                {
+                    explanation.Add(new("review_recomposition_weight_steady"));
+                    return Done(WeeklyReviewStatus.NoChangeRecommended);
+                }
+                break;
+
             case PrimaryGoal.GainWeight:
                 if (trend.Value > recentWeight * rules.MaximumGainFractionPerWeek)
                     (delta, reason) = (-rules.AdjustmentStepKcal, "review_gaining_faster_than_intended");

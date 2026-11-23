@@ -5,11 +5,14 @@ import 'package:flutter/material.dart';
 import '../api/reports.dart';
 
 /// A small line chart drawn with CustomPaint (no chart package). [points] are shown as dots; [line] (e.g. weekly
-/// averages) as a line over them. Screen readers hear [summary] instead of the drawing.
+/// averages) as a line over them. Screen readers hear [summary] instead of the drawing. [from]/[to] fix the time axis
+/// to a chosen period (e.g. "90 days"); without them the axis spans the data, so one weigh-in a day after a weekly
+/// average point would be drawn at the opposite edge as if 90 days apart.
 class LineChart extends StatelessWidget {
-  const LineChart({super.key, required this.points, this.line = const [], required this.summary, this.format, this.height = 160});
+  const LineChart({super.key, required this.points, this.line = const [], required this.summary, this.format, this.height = 160, this.from, this.to});
   final List<Point> points;
   final List<Point> line;
+  final DateTime? from, to;
   final String summary;
   final String Function(double)? format;
   final double height;
@@ -35,6 +38,8 @@ class LineChart extends StatelessWidget {
             label: label,
             format: format ?? (v) => v.toStringAsFixed(1),
             textScaler: MediaQuery.textScalerOf(context),
+            from: from,
+            to: to,
           ),
         ),
       ),
@@ -52,8 +57,11 @@ class _LinePainter extends CustomPainter {
     required this.label,
     required this.format,
     required this.textScaler,
+    this.from,
+    this.to,
   });
   final List<Point> points, line;
+  final DateTime? from, to;
   final Color dot, stroke, grid;
   final TextStyle label;
   final String Function(double) format;
@@ -73,8 +81,13 @@ class _LinePainter extends CustomPainter {
     final pad = (hi - lo) * 0.1;
     lo -= pad;
     hi += pad;
-    final t0 = all.map((p) => p.date).reduce((a, b) => a.isBefore(b) ? a : b);
-    final t1 = all.map((p) => p.date).reduce((a, b) => a.isAfter(b) ? a : b);
+    var t0 = all.map((p) => p.date).reduce((a, b) => a.isBefore(b) ? a : b);
+    var t1 = all.map((p) => p.date).reduce((a, b) => a.isAfter(b) ? a : b);
+    final fixedAxis = from != null && to != null;
+    if (fixedAxis) {
+      if (from!.isBefore(t0)) t0 = from!;
+      if (to!.isAfter(t1)) t1 = to!;
+    }
     final span = math.max(1, t1.difference(t0).inDays);
 
     TextPainter text(String s) => TextPainter(text: TextSpan(text: s, style: label), textDirection: TextDirection.ltr, textScaler: textScaler)..layout();
@@ -92,7 +105,7 @@ class _LinePainter extends CustomPainter {
     bottom.paint(canvas, Offset(0, chart.bottom - bottom.height));
 
     Offset at(Point p) => Offset(
-      chart.left + (all.length == 1 ? chart.width / 2 : chart.width * p.date.difference(t0).inDays / span),
+      chart.left + (all.length == 1 && !fixedAxis ? chart.width / 2 : chart.width * p.date.difference(t0).inDays / span),
       chart.bottom - chart.height * (p.value - lo) / (hi - lo),
     );
 
@@ -120,7 +133,8 @@ class _LinePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_LinePainter old) => old.points != points || old.line != line || old.dot != dot || old.label != label;
+  bool shouldRepaint(_LinePainter old) =>
+      old.points != points || old.line != line || old.dot != dot || old.label != label || old.from != from || old.to != to;
 }
 
 /// One bar per day (e.g. calories), with an optional target line. Days without a value show no bar, never a zero.

@@ -49,10 +49,24 @@ class AppConfig {
     if (env == AppEnvironment.development) return null; // local servers over http are fine while developing
     if (uri.scheme != 'https') return 'api_url_not_https';
     if (isLocalHost(uri.host)) return 'api_url_local';
+    // Staging may use a tunnel for a short beta; a store build must point at a stable server the team controls.
+    if (env == AppEnvironment.production && isTemporaryTunnel(uri.host)) return 'api_url_temporary';
     return null;
   }
 
   bool get isValid => problem == null;
+
+  /// Free tunnelling services whose addresses can disappear or change hands (ngrok, Cloudflare quick tunnels,
+  /// localtunnel and similar). Never valid in production.
+  static const temporaryTunnelDomains = [
+    'ngrok.io', 'ngrok.app', 'ngrok.dev', 'ngrok-free.app', 'ngrok-free.dev', 'trycloudflare.com', 'loca.lt',
+    'localtunnel.me', 'serveo.net', 'localhost.run', 'lhr.life', 'pinggy.link', 'pinggy.io', 'devtunnels.ms',
+  ];
+
+  static bool isTemporaryTunnel(String host) {
+    final h = host.toLowerCase();
+    return temporaryTunnelDomains.any((d) => h == d || h.endsWith('.$d'));
+  }
 
   /// localhost, loopback, private IPv4/IPv6 ranges, link-local and `.local`/`.lan` names: never valid outside development.
   static bool isLocalHost(String host) {

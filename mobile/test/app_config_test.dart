@@ -35,6 +35,14 @@ void main() {
       expect(cfg('production', 'https://fdapi.example.com').problem, isNull);
     });
 
+    test('production refuses temporary tunnels; staging may use one for a beta', () {
+      for (final url in ['https://reactive-phosphate-ligament.ngrok-free.dev', 'https://abc.ngrok.io', 'https://x-y.trycloudflare.com', 'https://a.loca.lt']) {
+        expect(cfg('production', url).problem, 'api_url_temporary', reason: url);
+      }
+      expect(cfg('staging', 'https://reactive-phosphate-ligament.ngrok-free.dev').problem, isNull);
+      expect(cfg('production', 'https://api.notngrok.io').problem, isNull);
+    });
+
     test('refuse malformed addresses', () {
       expect(cfg('production', 'api.luma.example').problem, 'api_url_invalid');
       expect(cfg('production', 'ftp://api.luma.example').problem, 'api_url_invalid');

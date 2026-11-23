@@ -630,10 +630,14 @@ class _ProgressCard extends StatelessWidget {
       return '$sign${(signed ? v.abs() : v).toStringAsFixed(1)} ${metric ? 'kg' : 'lb'}';
     }
 
+    // A missing value shows a dash, read out as "not recorded".
     Widget stat(String label, String value) => Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [Muted(label), Text(value, style: Theme.of(context).textTheme.titleMedium)],
+        children: [
+          Muted(label),
+          Text(value, style: Theme.of(context).textTheme.titleMedium, semanticsLabel: value == '–' ? context.t('notRecorded') : null),
+        ],
       ),
     );
 
@@ -645,7 +649,8 @@ class _ProgressCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             stat(context.t('startWeight'), show(w.startKg)),
-            stat(context.t('latestWeight'), show(w.latestKg)),
+            // "not recorded" in large bold type next to the start weight read like an error; a dash matches Goal.
+            stat(context.t('latestWeight'), w.latestKg == null ? '–' : show(w.latestKg)),
             stat(context.t('goalWeight'), w.targetKg == null ? '–' : show(w.targetKg)),
           ],
         ),

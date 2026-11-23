@@ -111,7 +111,7 @@ if (config.GetValue("Photos:RunRetentionWorker", true)) builder.Services.AddHost
 // --- Authentication & authorization ---------------------------------------------------
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
 builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
-    .Configure<IOptions<AuthOptions>>((o, auth) =>
+    .Configure<IOptions<AuthOptions>, TimeProvider>((o, auth, clock) =>
     {
         o.MapInboundClaims = false;
         o.TokenValidationParameters = new TokenValidationParameters
@@ -120,6 +120,13 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
             ValidAudience = auth.Value.Audience,
             IssuerSigningKey = AuthService.SigningKey(auth.Value),
             NameClaimType = "sub",
+            // Expiry is checked against the same clock that issued the token (the system clock in production), so
+            // issuing and checking can never disagree.
+            LifetimeValidator = (notBefore, expires, _, p) =>
+            {
+                var now = clock.GetUtcNow().UtcDateTime;
+                return (notBefore is not { } nb || nb <= now + p.ClockSkew) && expires is { } exp && exp >= now - p.ClockSkew;
+            },
         };
         o.Events = new JwtBearerEvents
         {

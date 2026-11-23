@@ -19,7 +19,7 @@ const safetyFlags = [
   'OtherConditionRequiringIndividualCare',
 ];
 const activityLevels = ['Sedentary', 'LightlyActive', 'ModeratelyActive', 'VeryActive', 'ExtraActive'];
-const goals = ['LoseWeight', 'MaintainWeight', 'GainWeight', 'ImproveEatingHabits'];
+const goals = ['LoseWeight', 'BodyRecomposition', 'MaintainWeight', 'GainWeight', 'ImproveEatingHabits'];
 const macroPreferences = ['Balanced', 'HigherProtein', 'LowerCarbohydrate', 'HigherCarbohydrate'];
 
 /// Balanced is free; the other macro styles are Premium (the server checks this too).
@@ -43,6 +43,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             children: [ProfileForm(initial: context.session.draftProfile, stepped: true, onSaved: (t) => setState(() => _target = t))],
           )
         : AppPage(
+            key: const ValueKey('plan'), // new scroll position: the plan must open at the top, not where step 5 was scrolled
             title: context.t('planTitle'),
             children: [
               PlanSummary(target: _target!),
@@ -585,11 +586,12 @@ class _ProfileFormState extends State<ProfileForm> {
         }),
       ),
       ErrorLine(_goalError),
+      if (_goal == 'BodyRecomposition') Muted(context.t('recompositionHelp')),
       TextField(
         controller: _targetWeight,
         keyboardType: _numKeyboard,
         onChanged: (_) => setState(() {}),
-        decoration: _dec('${context.t('targetWeight')} (${metric ? 'kg' : 'lb'})', example: metric ? '68' : '150').copyWith(
+        decoration: _dec(context.t('targetWeight', {'unit': metric ? 'kg' : 'lb'}), example: metric ? '68' : '150').copyWith(
           helperText: _rangeText(metric),
           helperMaxLines: 10, // wraps fully at large text sizes
         ),
@@ -677,7 +679,7 @@ class _ProfileFormState extends State<ProfileForm> {
       TextField(
         controller: _referenceWeight,
         keyboardType: _numKeyboard,
-        decoration: _dec('${context.t('referenceWeight')} (${metric ? 'kg' : 'lb'})').copyWith(helperText: context.t('referenceWeightHelp'), helperMaxLines: 3),
+        decoration: _dec(context.t('referenceWeight', {'unit': metric ? 'kg' : 'lb'})).copyWith(helperText: context.t('referenceWeightHelp'), helperMaxLines: 3),
       ),
     ];
     return [
@@ -687,8 +689,15 @@ class _ProfileFormState extends State<ProfileForm> {
         value: _diet,
         onChanged: (v) => setState(() => _diet = v),
       ),
-      TextField(controller: _allergies, decoration: _dec(context.t('allergies')).copyWith(hintText: context.t('forExample', {'v': 'peanut, gluten'}))),
-      TextField(controller: _prefs, decoration: _dec(context.t('preferences')).copyWith(hintText: context.t('forExample', {'v': 'halal, lactose_free'}))),
+      // The "comma separated" hint lives in the helper line, which wraps, instead of the label, which was cut off.
+      TextField(
+        controller: _allergies,
+        decoration: _dec(context.t('allergies')).copyWith(helperText: context.t('listHelp', {'v': context.t('allergyExample')}), helperMaxLines: 3),
+      ),
+      TextField(
+        controller: _prefs,
+        decoration: _dec(context.t('preferences')).copyWith(helperText: context.t('listHelp', {'v': context.t('preferenceExample')}), helperMaxLines: 3),
+      ),
       if (!widget.stepped)
         ...advanced
       else ...[

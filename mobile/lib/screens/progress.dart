@@ -142,17 +142,17 @@ class _HabitsDialogState extends State<HabitsDialog> {
         TextField(
           controller: _water,
           keyboardType: TextInputType.number,
-          decoration: InputDecoration(labelText: context.t('waterMl'), helperText: context.t('waterHint')),
+          decoration: InputDecoration(labelText: context.t('waterMl'), helperText: context.t('waterHint'), helperMaxLines: 2),
         ),
         Text(context.t('sleep'), style: Theme.of(context).textTheme.labelLarge),
         Row(
           children: [
             Expanded(
-              child: TextField(controller: _sleepH, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: context.t('sleepHours'))),
+              child: TextField(controller: _sleepH, keyboardType: TextInputType.number, decoration: InputDecoration(hintText: context.t('sleepHours'), suffixText: 'h')),
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: TextField(controller: _sleepM, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: context.t('sleepMinutes'))),
+              child: TextField(controller: _sleepM, keyboardType: TextInputType.number, decoration: InputDecoration(hintText: context.t('sleepMinutes'), suffixText: 'min')),
             ),
           ],
         ),
@@ -613,7 +613,7 @@ class _WeightCard extends StatelessWidget {
         if (daily.isEmpty)
           Muted(context.t('noWeighInsInRange'))
         else
-          LineChart(points: daily, line: conv(t!.weekly), summary: summary()),
+          LineChart(points: daily, line: conv(t!.weekly), summary: summary(), from: t.from, to: t.to),
         if (t?.trendKgPerWeek case final trend?)
           Text(context.t('trendPerWeek', {'v': fmtWeight(trend, unit, signed: true)}))
         else

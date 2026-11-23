@@ -446,7 +446,13 @@ class _ActivityHabitsSection extends StatelessWidget {
     return Section(
       children: [
         Text(context.t('activityAndHabits'), style: Theme.of(context).textTheme.titleMedium),
-        _kv(context, context.t('activity'), context.t('minutesOnDays', {'minutes': fmtInt(context, report.activityMinutes), 'days': report.activeDays})),
+        _kv(
+          context,
+          context.t('activity'),
+          report.activeDays == 0
+              ? notRecorded
+              : context.t(report.activeDays == 1 ? 'minutesOnOneDay' : 'minutesOnDays', {'minutes': fmtInt(context, report.activityMinutes), 'days': report.activeDays}),
+        ),
         _kv(context, context.t('avgWater'), h.averageWaterMl == null ? notRecorded : '${fmtInt(context, h.averageWaterMl!)} ml'),
         _kv(context, context.t('avgSleep'), h.averageSleepMinutes == null ? notRecorded : fmtSleep(context, h.averageSleepMinutes!)),
         _kv(context, context.t('avgSteps'), h.averageSteps == null ? notRecorded : fmtInt(context, h.averageSteps!)),

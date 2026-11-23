@@ -190,7 +190,7 @@ void main() {
     expect(jsonDecode(ask.body), {'dateOfBirth': '1990-05-13', 'heightCm': 168});
     expect(find.text('For your age and height, a healthy weight is about 53–70 kg.'), findsOneWidget);
 
-    final goal = find.widgetWithText(TextField, 'Goal weight (optional) (kg)');
+    final goal = find.widgetWithText(TextField, 'Goal weight in kg (optional)');
     await tester.ensureVisible(goal);
     await tester.enterText(goal, '48');
     await tester.pumpAndSettle();
@@ -205,6 +205,17 @@ void main() {
     await tapText(tester, 'Lose weight gradually');
     await tapText(tester, 'Next');
     expect(find.text('Step 4 of 5'), findsOneWidget);
+  });
+
+  testWidgets('"Lose fat and build muscle" is a goal, explained in plain words, and is sent as BodyRecomposition', (tester) async {
+    await toGoalStep(tester, dob: '1990-05-13');
+    expect(find.textContaining('strength training'), findsNothing);
+    await tapText(tester, 'Lightly active (1–3 days/week)');
+    await tapText(tester, 'Lose fat and build muscle');
+    expect(find.textContaining('smaller calorie cut and more protein'), findsOneWidget);
+    await tapText(tester, 'Next');
+    expect(find.text('Step 4 of 5'), findsOneWidget);
+    expect(puts().last['primaryGoal'], 'BodyRecomposition');
   });
 
   testWidgets('from 60 the higher range is used and explained', (tester) async {

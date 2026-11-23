@@ -1,6 +1,6 @@
 # Luma nutrition engine — calculation assumptions
 
-Engine: `Luma.Nutrition` · Calculation version **1.1.0** · Rule set **2026.11.1-draft** · Review version **1.0.0**
+Engine: `Luma.Nutrition` · Calculation version **1.4.0** · Rule set **2026.11.4-draft** · Review version **1.0.0**
 
 Macros follow the *Balanced Macro Personalization Engine* spec v1.1 — full details in
 [`balanced-macro/`](balanced-macro/): [audit](balanced-macro/01-audit.md), [calculation](balanced-macro/02-calculation.md),
@@ -57,13 +57,18 @@ Additionally, for the **weight-loss goal only**:
 - **TDEE** — BMR × activity factor: sedentary 1.2, lightly active 1.375, moderately active 1.55,
   very active 1.725, extra active 1.9.
 - **Goal adjustment**
-  - Lose weight: deficit = min(15 % of TDEE, 500 kcal).
+  - Lose weight: deficit = min(20 % of TDEE, 500 kcal) (15 % before 2026.11.4). The 1200/1500 kcal floors and
+    "never below BMR" still apply.
+  - Lose fat and build muscle (body recomposition, since 1.2.0): deficit = min(10 % of TDEE, 300 kcal) (7.5 % / 250 kcal in 2026.11.2). Every
+    weight-loss safety rule applies (BMI and goal-weight checks, age limit, floors, no deficit at the floor, range
+    capped at maintenance). Explanations recommend strength training 2–3×/week and waist measurements over the scale.
   - Gain weight: surplus = min(10 % of TDEE, 300 kcal).
   - Maintain / improve eating habits: no adjustment.
   - Accepted weekly-review adjustments are added, capped at ±300 kcal cumulative.
 - **Floors** — target ≥ max(1200 kcal female profile / 1500 kcal male profile, estimated BMR).
   If estimated maintenance is already at or below the floor, a weight-loss user gets a maintenance
-  target and a suggestion to seek individual guidance (`no_safe_deficit_available`).
+  target and a suggestion to seek individual guidance (`no_safe_deficit_available`). The same applies to body
+  recomposition.
 - **Rounding** — to the nearest 10 kcal.
 
 ## 4. Flexible range
@@ -80,14 +85,15 @@ change energy, floors or safety rules. Full rules, formulas and version history:
 
 | Style | Protein (g/kg reference weight) | Fat (% energy) |
 |---|---|---|
-| Balanced | 1.2 | 30 % |
-| Higher protein | 1.6 | 30 % |
-| Lower carbohydrate | 1.4 | 35 % |
-| Higher carbohydrate | 1.2 | 25 % |
+| Balanced | 2.2 (1.6 in 2026.11.2–3; 1.2 before) | 30 % |
+| Higher protein | 2.2 | 30 % |
+| Lower carbohydrate | 2.2 | 35 % |
+| Higher carbohydrate | 2.2 | 25 % |
 
-- **Protein** = reference weight × factor, factor kept within **1.2–1.6 g/kg**. +0.2 from age 65; +0.1 / +0.2 / +0.3
-  for endurance / mixed / strength exercise at ≥ 2 sessions a week. Above 1.6 g/kg, active users get a
-  `proteinReview` item (up to 2.0 g/kg) that is never applied automatically.
+- **Protein** = reference weight × factor, factor kept within **1.2–2.2 g/kg** (maximum 1.6 before 2026.11.4). Every
+  style starts at 2.2, so age and exercise increments no longer raise it and there is no `proteinReview` item above
+  the maximum. When calories are low, validated alternatives may lower protein toward 1.2 so fat stays at its minimum
+  and carbohydrate reaches 45 % (see 02-calculation.md, 2026.11.4).
 - **Reference weight**: a validated provided weight, else current weight (BMI ≤ 30), else adjusted body weight
   `w(BMI 25) + 0.25 × (actual − w(BMI 25))`. Current weight is never used with obesity. The weight, method, factor
   and rationale are stored with the calculation (`macros.proteinBasis`).
@@ -101,9 +107,14 @@ change energy, floors or safety rules. Full rules, formulas and version history:
   label convention, 4 kcal/g); fibre is not added on top.
 - Grams round half away from zero.
 
+Fat is never below **0.5 g per kg of reference weight** (since 2026.11.3; flag `fat_minimum_applied`, explanation
+`fat_minimum_per_kg`), including when validated alternatives lower fat to bring carbohydrate into the reference.
+
 ## 6. Weekly progress review
 
 - Window: last 4 weeks, but only data **since the current target took effect**.
+- Body recomposition: a steady (or slowly rising) weight is expected and never leads to fewer calories; the only
+  proposal is more food when weight drops faster than the weight-loss limit (`review_recomposition_weight_steady`).
 - Weigh-ins on the same day are averaged; readings more than 5 % from the window median are excluded as
   unreliable and reported.
 - A week is *consistent* with ≥ 2 weigh-ins and ≥ 4 logged diary days (a day counts if ≥ 2 meals are logged

@@ -265,11 +265,12 @@ void main() {
     expect(find.text('Waist (cm)'), findsOneWidget);
   });
 
-  testWidgets('Home never invents a weight: no weigh-in shows "not recorded"', (tester) async {
+  testWidgets('Home never invents a weight: no weigh-in shows a dash, read out as "not recorded"', (tester) async {
     await pump(tester, home(9));
     await tester.scrollUntilVisible(find.text('Your progress'.toUpperCase()), 200, scrollable: find.byType(Scrollable).first);
     expect(find.text('82.0 kg'), findsOneWidget); // start, from the profile
-    expect(find.text('not recorded'), findsOneWidget);
+    expect(find.text('–'), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is Text && w.data == '–' && w.semanticsLabel == 'not recorded'), findsOneWidget);
     expect(find.text('75.0 kg'), findsOneWidget);
     expect(find.text('Your trend appears after two weeks of weigh-ins.'), findsOneWidget);
   });

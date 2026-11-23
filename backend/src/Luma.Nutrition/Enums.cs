@@ -31,6 +31,10 @@ public enum PrimaryGoal
     MaintainWeight,
     GainWeight,
     ImproveEatingHabits,
+
+    /// <summary>Lose fat while keeping or building muscle: a small deficit, protein at the top of the validated
+    /// range, and strength training. Weight changes slowly by design.</summary>
+    BodyRecomposition,
 }
 
 public enum MacroPreference

@@ -123,7 +123,7 @@ public class Phase4ApiTests(LumaApiFactory api)
 
         var body = await (await c.PostAsJsonAsync("/api/coach/messages", Ask("What could I have for dinner?"), Json)).Content.ReadFromJsonAsync<JsonElement>(Json);
         Assert.Equal(level, body.GetProperty("contextUsed").GetProperty("experienceLevel").GetString());
-        Assert.Equal(2350, body.GetProperty("contextUsed").GetProperty("officialTargets").GetProperty("dailyCalories").GetInt32());
+        Assert.Equal(2260, body.GetProperty("contextUsed").GetProperty("officialTargets").GetProperty("dailyCalories").GetInt32());
 
         var prompt = api.Coach.LastSystemPrompt!;
         Assert.Contains(marker, prompt);

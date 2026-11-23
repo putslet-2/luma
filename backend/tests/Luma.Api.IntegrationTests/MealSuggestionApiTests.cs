@@ -56,7 +56,7 @@ public class MealSuggestionApiTests(LumaApiFactory api) : IAsyncLifetime
         return await r.Content.ReadFromJsonAsync<JsonElement>(LumaApiFactory.Json);
     }
 
-    /// <summary>The standard 2350 kcal test profile, with a chosen eating style, preferences and allergies.</summary>
+    /// <summary>The standard 2260 kcal test profile, with a chosen eating style, preferences and allergies.</summary>
     private async Task<HttpClient> UserAsync(string pattern = "Omnivore", string[]? preferences = null, string[]? allergies = null, string? language = null)
     {
         var c = await api.NewUserAsync(language: language);
@@ -91,7 +91,7 @@ public class MealSuggestionApiTests(LumaApiFactory api) : IAsyncLifetime
         var c = await UserAsync();
         var lunch = await Suggest(c, "Lunch");
 
-        Assert.Equal(823, lunch.GetProperty("calorieBudget").GetInt32()); // 35 % of 2350 kcal
+        Assert.Equal(791, lunch.GetProperty("calorieBudget").GetInt32()); // 35 % of 2260 kcal
         Assert.Contains("pf-frango", Ids(lunch));
         Assert.DoesNotContain("pao-queijo-minas", Ids(lunch));             // breakfast only
 
@@ -118,9 +118,9 @@ public class MealSuggestionApiTests(LumaApiFactory api) : IAsyncLifetime
         await ImportSuggestionFoodsAsync();
         var c = await UserAsync();
         var snack = await Suggest(c, "Snack");
-        Assert.Equal(235, snack.GetProperty("calorieBudget").GetInt32()); // 10 %
+        Assert.Equal(226, snack.GetProperty("calorieBudget").GetInt32()); // 10 %
         Assert.All(snack.GetProperty("suggestions").EnumerateArray(),
-            s => Assert.InRange(s.GetProperty("totals").GetProperty("calories").GetDouble(), 40, 235 * 1.1));
+            s => Assert.InRange(s.GetProperty("totals").GetProperty("calories").GetDouble(), 40, 226 * 1.1));
     }
 
     [Fact]

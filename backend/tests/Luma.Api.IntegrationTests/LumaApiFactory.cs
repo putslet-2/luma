@@ -329,7 +329,7 @@ public sealed class ApiCollection : ICollectionFixture<LumaApiFactory>
 
 public static class Profiles
 {
-    /// <summary>30-year-old, 180 cm, 80 kg, moderately active, weight loss. Expected target 2350 kcal.</summary>
+    /// <summary>30-year-old, 180 cm, 80 kg, moderately active, weight loss. Expected target 2260 kcal.</summary>
     public static object Metric(DateOnly today, object[]? flags = null, double heightCm = 180, string goal = "LoseWeight", int age = 30) => new
     {
         dateOfBirth = today.AddYears(-age),

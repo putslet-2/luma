@@ -23,17 +23,17 @@ public class TargetAndSafetyTests(LumaApiFactory api)
         var t = await Put(c, Profiles.Metric(api.Clock.Today));
 
         Assert.Equal("Approved", t.GetProperty("safetyStatus").GetString());
-        Assert.Equal(2350, t.GetProperty("dailyCalories").GetInt32());
-        Assert.Equal(2230, t.GetProperty("minimumCaloriesInRange").GetInt32());
-        Assert.Equal(2470, t.GetProperty("maximumCaloriesInRange").GetInt32());
+        Assert.Equal(2260, t.GetProperty("dailyCalories").GetInt32());
+        Assert.Equal(2150, t.GetProperty("minimumCaloriesInRange").GetInt32());
+        Assert.Equal(2370, t.GetProperty("maximumCaloriesInRange").GetInt32());
         var energy = 4 * t.GetProperty("proteinGrams").GetInt32() + 4 * t.GetProperty("carbohydrateGrams").GetInt32() + 9 * t.GetProperty("fatGrams").GetInt32();
-        Assert.InRange(energy, 2348, 2352);
-        Assert.Equal("1.1.0", t.GetProperty("calculationVersion").GetString());
-        Assert.Equal("2026.11.1-draft", t.GetProperty("ruleSetVersion").GetString());
+        Assert.InRange(energy, 2258, 2262);
+        Assert.Equal("1.4.0", t.GetProperty("calculationVersion").GetString());
+        Assert.Equal("2026.11.4-draft", t.GetProperty("ruleSetVersion").GetString());
         Assert.False(t.GetProperty("ruleSetClinicallyReviewed").GetBoolean());
 
         var current = await c.GetFromJsonAsync<JsonElement>("/api/nutrition/targets/current", Json);
-        Assert.Equal(2350, current.GetProperty("dailyCalories").GetInt32());
+        Assert.Equal(2260, current.GetProperty("dailyCalories").GetInt32());
         var history = await c.GetFromJsonAsync<JsonElement>("/api/nutrition/history", Json);
         Assert.Equal(1, history.GetArrayLength());
     }
@@ -49,7 +49,7 @@ public class TargetAndSafetyTests(LumaApiFactory api)
             physiologicalCalculationProfile = "Male", activityLevel = "ModeratelyActive", primaryGoal = "LoseWeight",
             safetyQuestionnaireCompleted = true,
         });
-        Assert.Equal(2350, t.GetProperty("dailyCalories").GetInt32());
+        Assert.Equal(2260, t.GetProperty("dailyCalories").GetInt32());
         var profile = await c.GetFromJsonAsync<JsonElement>("/api/profile", Json);
         Assert.Equal("Imperial", profile.GetProperty("measurementSystem").GetString());
         Assert.Equal(176.4, profile.GetProperty("currentWeightLb").GetDouble());
@@ -180,8 +180,8 @@ public class FoodTrackingTests(LumaApiFactory api)
 
         var dash = await c.GetFromJsonAsync<JsonElement>($"/api/dashboard?date={today:yyyy-MM-dd}", Json);
         Assert.Equal(289.0, dash.GetProperty("consumed").GetProperty("calories").GetDouble());
-        Assert.Equal(2061.0, dash.GetProperty("remainingCalories").GetDouble());
-        Assert.Equal(2230, dash.GetProperty("target").GetProperty("minimumCaloriesInRange").GetInt32());
+        Assert.Equal(1971.0, dash.GetProperty("remainingCalories").GetDouble());
+        Assert.Equal(2150, dash.GetProperty("target").GetProperty("minimumCaloriesInRange").GetInt32());
         Assert.Equal(5, dash.GetProperty("progress").GetArrayLength());
 
         Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/meals/items/{id}")).StatusCode);
@@ -209,19 +209,30 @@ public class WeeklyReviewTests(LumaApiFactory api)
     /// <summary>Creates the profile <paramref name="daysAgo"/> days in the past, then logs data daily up to today.</summary>
     private async Task<HttpClient> UserWithHistory(int daysAgo, Func<int, double> weightOnDay)
     {
-        // Sign up at the normal time (tokens are validated against real time), then create the
-        // profile "in the past" so the target's effective date is daysAgo days ago.
-        var c = await api.NewUserAsync();
+        // Sign up and create the profile "in the past", so the target's effective date is daysAgo days ago, then
+        // sign in again today (tokens are checked against the same clock, so the old one has expired by now).
+        var c = api.CreateClient();
+        var credentials = new { email = $"user-{Guid.NewGuid():N}@example.test", password = "correct-horse-battery" };
         var realNow = api.Clock.Now;
         try
         {
             api.Clock.Now = realNow.AddDays(-daysAgo);
+            var reg = await c.PostAsJsonAsync("/api/auth/register", credentials, Json);
+            reg.EnsureSuccessStatusCode();
+            c.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",
+                (await reg.Content.ReadFromJsonAsync<JsonElement>(Json)).GetProperty("accessToken").GetString());
+            (await c.PostAsJsonAsync("/api/consents", new { type = "HealthDataProcessing", granted = true }, Json)).EnsureSuccessStatusCode();
             (await c.PutAsJsonAsync("/api/profile", Profiles.Metric(api.Clock.Today), Json)).EnsureSuccessStatusCode();
         }
         finally
         {
             api.Clock.Now = realNow;
         }
+
+        var login = await c.PostAsJsonAsync("/api/auth/login", credentials, Json);
+        login.EnsureSuccessStatusCode();
+        c.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",
+            (await login.Content.ReadFromJsonAsync<JsonElement>(Json)).GetProperty("accessToken").GetString());
 
         for (var i = daysAgo - 1; i >= 0; i--)
         {
@@ -249,10 +260,10 @@ public class WeeklyReviewTests(LumaApiFactory api)
         var review = await c.GetFromJsonAsync<JsonElement>("/api/nutrition/weekly-review", Json);
         Assert.Equal("AdjustmentProposed", review.GetProperty("status").GetString());
         Assert.True(review.GetProperty("requiresUserConfirmation").GetBoolean());
-        Assert.Equal(2250, review.GetProperty("proposal").GetProperty("proposedTarget").GetProperty("dailyCalories").GetInt32());
+        Assert.Equal(2160, review.GetProperty("proposal").GetProperty("proposedTarget").GetProperty("dailyCalories").GetInt32());
 
         // Nothing changes until the user accepts.
-        Assert.Equal(2350, (await c.GetFromJsonAsync<JsonElement>("/api/nutrition/targets/current", Json)).GetProperty("dailyCalories").GetInt32());
+        Assert.Equal(2260, (await c.GetFromJsonAsync<JsonElement>("/api/nutrition/targets/current", Json)).GetProperty("dailyCalories").GetInt32());
 
         // Asking again returns the same stored review rather than a new one.
         var again = await c.GetFromJsonAsync<JsonElement>("/api/nutrition/weekly-review", Json);
@@ -261,7 +272,7 @@ public class WeeklyReviewTests(LumaApiFactory api)
         var id = review.GetProperty("id").GetGuid();
         var accepted = await c.PostAsync($"/api/nutrition/weekly-review/{id}/accept", null);
         Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
-        Assert.Equal(2250, (await c.GetFromJsonAsync<JsonElement>("/api/nutrition/targets/current", Json)).GetProperty("dailyCalories").GetInt32());
+        Assert.Equal(2160, (await c.GetFromJsonAsync<JsonElement>("/api/nutrition/targets/current", Json)).GetProperty("dailyCalories").GetInt32());
 
         Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsync($"/api/nutrition/weekly-review/{id}/accept", null)).StatusCode);
         var history = await c.GetFromJsonAsync<JsonElement>("/api/nutrition/history", Json);
@@ -275,7 +286,7 @@ public class WeeklyReviewTests(LumaApiFactory api)
         var review = await c.GetFromJsonAsync<JsonElement>("/api/nutrition/weekly-review", Json);
         var id = review.GetProperty("id").GetGuid();
         Assert.Equal(HttpStatusCode.NoContent, (await c.PostAsync($"/api/nutrition/weekly-review/{id}/reject", null)).StatusCode);
-        Assert.Equal(2350, (await c.GetFromJsonAsync<JsonElement>("/api/nutrition/targets/current", Json)).GetProperty("dailyCalories").GetInt32());
+        Assert.Equal(2260, (await c.GetFromJsonAsync<JsonElement>("/api/nutrition/targets/current", Json)).GetProperty("dailyCalories").GetInt32());
         Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsync($"/api/nutrition/weekly-review/{id}/accept", null)).StatusCode);
     }
 
@@ -304,10 +315,10 @@ public class CoachTests(LumaApiFactory api)
         var res = await c.PostAsJsonAsync("/api/coach/messages", Ask("What could I have for dinner?"), Json);
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         var body = await res.Content.ReadFromJsonAsync<JsonElement>(Json);
-        Assert.Equal(2350, body.GetProperty("contextUsed").GetProperty("officialTargets").GetProperty("dailyCalories").GetInt32());
+        Assert.Equal(2260, body.GetProperty("contextUsed").GetProperty("officialTargets").GetProperty("dailyCalories").GetInt32());
 
         var prompt = api.Coach.LastSystemPrompt!;
-        Assert.Contains("\"dailyCalories\":2350", prompt);
+        Assert.Contains("\"dailyCalories\":2260", prompt);
         Assert.Contains("peanut", prompt);
         Assert.Contains("Never calculate, estimate, adjust or suggest different calorie or macro targets", prompt);
         Assert.DoesNotContain("dateOfBirth", prompt);

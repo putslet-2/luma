@@ -426,7 +426,8 @@ class _Option extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Icon(icon, color: color),
+              // The card border can stay soft, but the empty circle needs the stronger outline to be seen (3:1 contrast).
+              Icon(icon, color: state == null && !selected ? scheme.outline : color),
               const SizedBox(width: 12),
               Expanded(child: Text(text)),
             ],

@@ -36,12 +36,16 @@ class Point {
 
 class TrendData {
   TrendData.fromJson(Map<String, dynamic> j)
-    : daily = _list(j['dailyWeights'], Point.fromJson),
+    : from = j['from'] == null ? null : DateTime.parse(j['from'] as String),
+      to = j['to'] == null ? null : DateTime.parse(j['to'] as String),
+      daily = _list(j['dailyWeights'], Point.fromJson),
       weekly = _list(j['weeklyAverages'], Point.fromJson),
       trendKgPerWeek = _d(j['trendKgPerWeek']),
       measurements = {
         for (final e in (j['measurements'] as Map<String, dynamic>? ?? const {}).entries) e.key: _list(e.value, Point.fromJson),
       };
+  /// The period asked for (e.g. the last 90 days), so a chart spans it even when weigh-ins cover only part of it.
+  final DateTime? from, to;
   final List<Point> daily, weekly;
   final double? trendKgPerWeek;
   final Map<String, List<Point>> measurements;
