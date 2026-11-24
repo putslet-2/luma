@@ -57,9 +57,27 @@ builder.Services.AddSingleton<INutritionCalculationService, NutritionCalculation
 builder.Services.AddSingleton<IWeeklyProgressReviewService, WeeklyProgressReviewService>();
 
 // --- Persistence and encryption at rest ---------------------------------------------
-var keysPath = config["DataProtection:KeysPath"] ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".luma", "dp-keys");
-builder.Services.AddDataProtection().SetApplicationName("Luma").PersistKeysToFileSystem(new DirectoryInfo(keysPath));
-builder.Services.AddDbContext<LumaDbContext>(o => o.UseNpgsql(config.GetConnectionString("Luma")));
+// Hosted Postgres providers (Neon, Render) give a postgres:// URL; Npgsql needs key=value.
+var connectionString = PostgresConnectionString.Normalize(config.GetConnectionString("Luma"));
+var dataProtection = builder.Services.AddDataProtection().SetApplicationName("Luma");
+if (config["DataProtection:Store"] == "Postgres")
+{
+    // For hosts without a permanent disk: the key ring lives in the database, encrypted with a master key that is
+    // only in the host's settings.
+    var masterKey = DataProtectionMasterKey.From(config["DataProtection:MasterKey"] ?? "");
+    builder.Services.AddSingleton(masterKey);
+    builder.Services.Configure<Microsoft.AspNetCore.DataProtection.KeyManagement.KeyManagementOptions>(o =>
+    {
+        o.XmlRepository = new PostgresXmlRepository(connectionString!);
+        o.XmlEncryptor = new MasterKeyXmlEncryptor(masterKey);
+    });
+}
+else
+{
+    var keysPath = config["DataProtection:KeysPath"] ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".luma", "dp-keys");
+    dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keysPath));
+}
+builder.Services.AddDbContext<LumaDbContext>(o => o.UseNpgsql(connectionString));
 
 // --- External services (server-side keys only) ----------------------------------------
 // Food sources, in search order: Open Food Facts (packaged products, Europe/Brazil), then USDA as a fallback.

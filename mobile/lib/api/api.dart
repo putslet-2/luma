@@ -54,15 +54,24 @@ class Api {
 
   /// Sends and reads the whole response within [limit]. A connection failure or timeout becomes
   /// `ApiException(0, network_error)`, so screens show "can't reach Luma" instead of hanging or crashing.
+  ///
+  /// A gateway's own error page counts as "can't reach" too: when the server is offline, a tunnel (ngrok) or proxy
+  /// answers in its place with 404/502/503/504, which is not the Luma API saying anything.
   Future<http.Response> _receive(http.BaseRequest request, Duration limit) async {
     try {
-      return await _http.send(request).then(http.Response.fromStream).timeout(limit);
+      final res = await _http.send(request).then(http.Response.fromStream).timeout(limit);
+      if (isGatewayError(res)) throw ApiException(0, networkError);
+      return res;
     } on TimeoutException {
       throw ApiException(0, networkError);
     } on http.ClientException {
       throw ApiException(0, networkError);
     }
   }
+
+  /// True when the response came from a tunnel or proxy in front of the API rather than from the API itself.
+  static bool isGatewayError(http.Response res) =>
+      res.statusCode >= 400 && (res.headers.containsKey('ngrok-error-code') || const {502, 503, 504}.contains(res.statusCode));
 
   dynamic _handle(http.Response res) {
     if (res.statusCode == 401 && token != null) onUnauthorized?.call();

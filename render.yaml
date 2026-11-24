@@ -1,0 +1,34 @@
+# Render Blueprint for the Luma API (free plan). The database is Neon (free Postgres), connected through
+# ConnectionStrings__Luma. See backend/deploy/render.md.
+services:
+  - type: web
+    name: luma-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      # Asked for when the Blueprint is created; paste them yourself in Render.
+      - key: ConnectionStrings__Luma   # Neon connection string (postgresql://...)
+        sync: false
+      - key: Anthropic__ApiKey
+        sync: false
+      - key: Usda__ApiKey
+        sync: false
+      # Random values Render generates once. Keep a copy of DataProtection__MasterKey somewhere safe: without it,
+      # encrypted health data in the database can't be read.
+      - key: Auth__SigningKey
+        generateValue: true
+      - key: DataProtection__MasterKey
+        generateValue: true
+      - key: DataProtection__Store
+        value: Postgres
+      # Render's proxy terminates HTTPS; its addresses aren't fixed, and only it can reach the service.
+      - key: ForwardedHeaders__KnownNetworks__0
+        value: 0.0.0.0/0
+      - key: ForwardedHeaders__KnownNetworks__1
+        value: ::/0

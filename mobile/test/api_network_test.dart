@@ -27,4 +27,22 @@ void main() {
     await api.get('/api/consents');
     expect(seen.toString(), 'https://api.test/api/consents');
   });
+  test('an offline tunnel page (ngrok 404) counts as a network error, not a missing profile', () async {
+    final api = Api(
+        client: MockClient((_) async => http.Response('<html>endpoint offline</html>', 404, headers: {'ngrok-error-code': 'ERR_NGROK_3200'})),
+        baseUrl: 'https://api.test');
+    await expectLater(api.get('/api/profile'), throwsA(isA<ApiException>().having((e) => e.code, 'code', Api.networkError)));
+  });
+
+  for (final status in [502, 503, 504]) {
+    test('a gateway $status counts as a network error', () async {
+      final api = Api(client: MockClient((_) async => http.Response('Bad gateway', status)), baseUrl: 'https://api.test');
+      await expectLater(api.get('/api/consents'), throwsA(isA<ApiException>().having((e) => e.code, 'code', Api.networkError)));
+    });
+  }
+
+  test("the API's own 404 is still a 404", () async {
+    final api = Api(client: MockClient((_) async => http.Response('{"code":"profile_not_found"}', 404)), baseUrl: 'https://api.test');
+    await expectLater(api.get('/api/profile'), throwsA(isA<ApiException>().having((e) => e.status, 'status', 404)));
+  });
 }
