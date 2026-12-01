@@ -290,8 +290,9 @@ public class FoodSearchTextTests
     [InlineData("banana", "banana")]   // spelt right: unchanged
     [InlineData("bana", "bana")]       // still typing: unchanged
     [InlineData("xyzzy", "xyzzy")]     // nothing close: unchanged
+    [InlineData("danone", "danone")]   // a brand isn't "corrected" by dropping its first letter ("anone")
     public void Typos_AreCorrectedFromCandidateNames(string query, string expected) =>
-        Assert.Equal(expected, FoodMatcher.CorrectTypos(query, ["Frango, peito, grelhado", "Banana, prata, crua", "Banha de porco"]));
+        Assert.Equal(expected, FoodMatcher.CorrectTypos(query, ["Frango, peito, grelhado", "Banana, prata, crua", "Banha de porco", "Anone, crue"]));
 
     [Theory]
     [InlineData("frango", "frnago", 1)]   // adjacent swap

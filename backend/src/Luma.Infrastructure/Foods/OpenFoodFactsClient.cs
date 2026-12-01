@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Luma.Infrastructure.Data;
 using Luma.Nutrition.FoodLogging;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Luma.Infrastructure.Foods;
@@ -22,7 +23,7 @@ public sealed class OpenFoodFactsOptions
 /// Nutriments are per 100 g (or per 100 ml for drinks). For products sold in Europe, label "carbohydrate"
 /// excludes fibre (EU Regulation 1169/2011), so fibre is added to match Luma's convention.
 /// </summary>
-public sealed partial class OpenFoodFactsClient(HttpClient http, IOptions<OpenFoodFactsOptions> options) : IFoodDataProvider
+public sealed partial class OpenFoodFactsClient(HttpClient http, IOptions<OpenFoodFactsOptions> options, ILogger<OpenFoodFactsClient> log) : IFoodDataProvider
 {
     public string SourceCode => FoodSources.OpenFoodFactsCode;
 
@@ -51,34 +52,60 @@ public sealed partial class OpenFoodFactsClient(HttpClient http, IOptions<OpenFo
     /// </summary>
     public async Task<IReadOnlyList<ExternalFood>> SearchAsync(string query, int pageSize, CancellationToken ct)
     {
-        var q = SearchQuery(query);
+        var limit = Math.Min(pageSize, ProductsPerSearch);
+        // Exact words first; only when that finds little, allow one typo or missing accent per word
+        // (fuzzy matching on every search would turn "toddy" into the more-scanned "teddy").
+        var codes = await SearchCodesAsync(SearchQuery(query, fuzzy: false), limit, ct);
+        if (codes.Count < 3)
+            codes = codes.Concat(await SearchCodesAsync(SearchQuery(query, fuzzy: true), limit, ct)).Distinct().Take(limit).ToList();
+
+        // Two product calls at a time, stopping at the first rate-limit answer: the product API allows about
+        // 100 calls a minute per server, and one failed product shouldn't lose the others.
+        var found = new List<ExternalFood>();
+        foreach (var pair in codes.Chunk(2))
+        {
+            var results = await Task.WhenAll(pair.Select(code => TryProductAsync(code, ct)));
+            found.AddRange(results.Select(r => r.Food).OfType<ExternalFood>());
+            if (results.Any(r => r.RateLimited)) break;
+        }
+
+        return found;
+    }
+
+    private async Task<List<string>> SearchCodesAsync(string? q, int limit, CancellationToken ct)
+    {
         if (q is null) return [];
-        var url = $"{options.Value.SearchUrl.TrimEnd('/')}/search?q={Uri.EscapeDataString(q)}&sort_by=-unique_scans_n"
-                  + $"&page_size={Math.Min(pageSize, ProductsPerSearch)}&fields=code";
+        var url = $"{options.Value.SearchUrl.TrimEnd('/')}/search?q={Uri.EscapeDataString(q)}&sort_by=-unique_scans_n&page_size={limit}&fields=code";
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.UserAgent.ParseAdd(options.Value.UserAgent);
         using var response = await http.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
         using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
         if (!doc.RootElement.TryGetProperty("hits", out var hits) || hits.ValueKind != JsonValueKind.Array) return [];
-        var codes = hits.EnumerateArray().Select(h => Str(h, "code")).OfType<string>().Where(c => c.Length > 0).Distinct()
-            .Take(ProductsPerSearch).ToList();
+        return hits.EnumerateArray().Select(h => Str(h, "code")).OfType<string>().Where(c => c.Length > 0).Distinct().Take(limit).ToList();
+    }
 
-        // One failed product (rate limit, timeout) shouldn't lose the others.
-        var products = await Task.WhenAll(codes.Select(async code =>
+    private async Task<(ExternalFood? Food, bool RateLimited)> TryProductAsync(string code, CancellationToken ct)
+    {
+        try
         {
-            try { return await LookupBarcodeAsync(code, ct); }
-            catch (Exception ex) when (ex is HttpRequestException or JsonException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
-            {
-                return null;
-            }
-        }));
-        return products.OfType<ExternalFood>().ToList();
+            return (await LookupBarcodeAsync(code, ct), false);
+        }
+        catch (HttpRequestException ex)
+        {
+            log.LogWarning("Open Food Facts product {Code} failed: {Status}", code, (int?)ex.StatusCode);
+            return (null, ex.StatusCode is System.Net.HttpStatusCode.TooManyRequests or System.Net.HttpStatusCode.ServiceUnavailable);
+        }
+        catch (Exception ex) when (ex is JsonException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+        {
+            log.LogWarning("Open Food Facts product {Code} failed: {Error}", code, ex.GetType().Name);
+            return (null, false);
+        }
     }
 
     /// <summary>The search-a-licious query: the user's words (query-syntax characters removed, one typo or
     /// missing accent allowed), limited to products sold in Europe or Brazil. Null when no words are left.</summary>
-    public static string? SearchQuery(string query)
+    public static string? SearchQuery(string query, bool fuzzy = true)
     {
         var words = QuerySyntax().Replace(query, " ").Split(' ', StringSplitOptions.RemoveEmptyEntries)
             .Where(w => !w.Equals("AND", StringComparison.Ordinal) && !w.Equals("OR", StringComparison.Ordinal) && !w.Equals("NOT", StringComparison.Ordinal))
@@ -86,7 +113,7 @@ public sealed partial class OpenFoodFactsClient(HttpClient http, IOptions<OpenFo
         if (words.Count == 0) return null;
         var countries = string.Join(" OR ", EuropeanCountries.Append(Brazil).Select(c => $"countries:\"{c}\""));
         // "~1" allows one edit per word, so words typed without accents still match ("requeijao" → "Requeijão").
-        return $"{string.Join(' ', words.Select(w => w.Length >= 3 ? w + "~1" : w))} AND ({countries})";
+        return $"{string.Join(' ', words.Select(w => fuzzy && w.Length >= 3 ? w + "~1" : w))} AND ({countries})";
     }
 
     [GeneratedRegex(@"[+\-&|!(){}\[\]^""~*?:\\/<>=]")]

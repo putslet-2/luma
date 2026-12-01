@@ -116,6 +116,7 @@ public class OpenFoodFactsMappingTests
         Assert.Contains("countries:\"en:brazil\"", q);
         Assert.Contains("countries:\"en:portugal\"", q);
         Assert.Null(OpenFoodFactsClient.SearchQuery("\"*?"));
+        Assert.StartsWith("toddy AND (", OpenFoodFactsClient.SearchQuery("toddy", fuzzy: false));
     }
 
     [Fact]

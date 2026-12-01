@@ -438,7 +438,8 @@ public static class FoodMatcher
     /// <summary>
     /// Replaces misspelt food words with the closest word from the candidate names ("frnago" → "frango",
     /// "bananna" → "banana"). A word is only replaced when it matches no candidate as typed and a candidate
-    /// word is at most 1 edit away (2 for words of 6+ letters). Returns the query unchanged otherwise.
+    /// word with the same first letter is at most 1 edit away (2 for words of 6+ letters). Returns the query
+    /// unchanged otherwise.
     /// </summary>
     public static string CorrectTypos(string query, IEnumerable<string> candidateNames)
     {
@@ -454,7 +455,8 @@ public static class FoodMatcher
             if (folded.Length < 4 || StopWords.Contains(folded) || stems.Contains(Normalise(folded))
                 || vocabulary.Any(v => v.StartsWith(folded, StringComparison.Ordinal))) return w;
             var limit = folded.Length >= 6 ? 2 : 1;
-            var best = vocabulary.Select(v => (v, d: EditDistance(folded, v, limit))).Where(x => x.d <= limit)
+            // Typos rarely change the first letter; requiring it keeps brands such as "danone" from becoming "anone".
+            var best = vocabulary.Where(v => v[0] == folded[0]).Select(v => (v, d: EditDistance(folded, v, limit))).Where(x => x.d <= limit)
                 .OrderBy(x => x.d).ThenBy(x => Math.Abs(x.v.Length - folded.Length)).Select(x => x.v).FirstOrDefault();
             if (best is null) return w;
             changed = true;
