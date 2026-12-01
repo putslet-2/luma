@@ -265,3 +265,47 @@ public class FoodSearchTests(LumaApiFactory api)
         Assert.Contains("Pequizeiro, fruto, cozido", Names(await c.GetFromJsonAsync<JsonElement>("/api/foods/search?q=pequiz", Json)));
     }
 }
+
+[Collection(ApiCollection.Name)]
+public class OpenFoodFactsImportTests(LumaApiFactory api)
+{
+    [Fact]
+    public async Task BrazilianProducts_AreImportedOnce_AndSearchable()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"off-test-{Guid.NewGuid():N}.jsonl.gz");
+        await using (var file = File.Create(path))
+        await using (var gzip = new System.IO.Compression.GZipStream(file, System.IO.Compression.CompressionLevel.Fastest))
+        await using (var w = new StreamWriter(gzip))
+        {
+            await w.WriteLineAsync("""{"code":"7890000000017","product_name":"Achocolatado em pó Zumbalu","brands":"Zumbalu","countries_tags":"en:brazil","quantity":"400 g","serving_size":"20 g","serving_quantity":"20","energy-kcal_100g":"380","proteins_100g":"4","carbohydrates_100g":"88","fat_100g":"2","fiber_100g":"3"}""");
+            await w.WriteLineAsync("""{"code":"7890000000024","product_name":"Zumbalu USA","brands":"Zumbalu","countries_tags":"en:united-states","energy-kcal_100g":"380"}"""); // not sold in Brazil
+            await w.WriteLineAsync("""{"code":"7890000000031","product_name":"Zumbalu errado","brands":"Zumbalu","countries_tags":"en:brazil","energy-kcal_100g":"38000"}"""); // label typo
+            await w.WriteLineAsync("not json");
+        }
+
+        try
+        {
+            var version = "test-" + Guid.NewGuid().ToString("N");
+            using (var scope = api.Services.CreateScope())
+            {
+                var importer = scope.ServiceProvider.GetRequiredService<OpenFoodFactsDatasetImporter>();
+                Assert.Equal(1, await importer.ImportAsync(path, default, version));
+            }
+
+            using (var scope = api.Services.CreateScope())
+                Assert.Equal(0, await scope.ServiceProvider.GetRequiredService<OpenFoodFactsDatasetImporter>().ImportAsync(path, default, version));
+
+            var c = await api.NewUserAsync();
+            var results = await c.GetFromJsonAsync<JsonElement>("/api/foods/search?q=zumbalu", Json);
+            var product = Assert.Single(results.EnumerateArray());
+            Assert.Equal("Achocolatado em pó Zumbalu", product.GetProperty("name").GetString());
+            Assert.Equal("Zumbalu", product.GetProperty("brand").GetString());
+            Assert.False(product.GetProperty("isVerifiedSource").GetBoolean());
+            Assert.Equal(20, product.GetProperty("portions")[0].GetProperty("amountInBaseUnit").GetDouble());
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+}

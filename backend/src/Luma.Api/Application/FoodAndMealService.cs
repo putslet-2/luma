@@ -135,6 +135,8 @@ public sealed class FoodService(LumaDbContext db, IEnumerable<IFoodDataProvider>
         // shouldn't stop the search for the products sold in Brazil and Europe.
         var goodLocal = cached.Any(f => (IsReferenceFood(f) && (FoodMatcher.NamedAfter(effective, f.Name) || f.AlternateName is { } alt && FoodMatcher.NamedAfter(effective, alt))
                                           || f.CreatedByUserId == userId) && Match(effective, f) >= 0.99);
+        // Plenty of local products matching every word (e.g. from the Open Food Facts import) also answer it.
+        goodLocal |= cached.Count(f => Match(effective, f) >= 0.99) >= 5;
         var key = FoodMatcher.Fold(query);
         var searchedRecently = recent.WasSearchedSince(key, clock.GetUtcNow() - ExternalFoodSearchMemory.Interval);
 

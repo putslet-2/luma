@@ -1,8 +1,9 @@
 # Official food composition datasets
 
 The API imports these files into `nutrition.foods` at startup (once per dataset version). They are the
-primary, verified nutrition sources for Luma. Open Food Facts (packaged products) and USDA FoodData Central
-(fallback) are queried online and are not stored here.
+primary, verified nutrition sources for Luma. Packaged products sold in Brazil come from an Open Food Facts
+export (below); Open Food Facts is also searched online for other products, and USDA FoodData Central is the
+online fallback.
 
 ## Ciqual 2025 — France (Europe)
 
@@ -29,6 +30,22 @@ primary, verified nutrition sources for Luma. Open Food Facts (packaged products
 - Terms: the publication states "É permitida a reprodução total ou parcial do material, desde que seja citada a fonte"
   (reproduction allowed when the source is cited)
 - Attribution shown in the app: "NEPA/UNICAMP. Tabela Brasileira de Composição de Alimentos (TACO), 4ª edição."
+
+## Open Food Facts — packaged products sold in Brazil
+
+| File | Content |
+|---|---|
+| `openfoodfacts_brazil_2026_12_01.jsonl.gz` | One product per line: products whose `countries_tags` include `en:brazil` and that have energy per 100 g |
+
+- Publisher: Open Food Facts (crowdsourced label data — shown in the app as "not verified")
+- Version: CSV export `en.openfoodfacts.org.products.csv.gz` of 2026-12-01, filtered for Brazil
+- Source: https://world.openfoodfacts.org/data
+- Licence: Open Database License (ODbL) for the database; contents under the Database Contents License
+- Attribution shown in the app: "Open Food Facts" on every product
+- Imported in the background after startup by `OpenFoodFactsDatasetImporter`, once per version; rows go through
+  the same checks as online results (Europe/Brazil, energy present) and energy above 950 kcal/100 g is dropped.
+- To refresh: download the export, keep rows with `en:brazil` and `energy-kcal_100g`, save with a new date and
+  update `OpenFoodFactsDatasetImporter.FileName` and `Version`.
 
 ## How values are read
 

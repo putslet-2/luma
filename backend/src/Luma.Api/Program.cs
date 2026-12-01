@@ -93,6 +93,7 @@ builder.Services.AddHttpClient<UsdaFoodDataCentralClient>((sp, http) =>
 builder.Services.AddTransient<IFoodDataProvider>(sp => sp.GetRequiredService<OpenFoodFactsClient>());
 builder.Services.AddTransient<IFoodDataProvider>(sp => sp.GetRequiredService<UsdaFoodDataCentralClient>());
 builder.Services.AddScoped<FoodDatasetImporter>();
+builder.Services.AddScoped<OpenFoodFactsDatasetImporter>();
 builder.Services.AddSingleton<ICoachModelClient, AnthropicCoachModelClient>();
 builder.Services.AddSingleton<IMealUnderstandingService, AnthropicMealUnderstandingService>();
 builder.Services.AddSingleton<IPhotoStore, EncryptedFilePhotoStore>();
@@ -246,6 +247,26 @@ if (config.GetValue("FoodDatasets:ImportOnStartup", true))
 {
     using var scope = app.Services.CreateScope();
     await scope.ServiceProvider.GetRequiredService<FoodDatasetImporter>().ImportAllAsync(app.Environment.ContentRootPath, CancellationToken.None);
+
+    // Packaged products (tens of thousands of rows) load in the background so the API starts answering at once.
+    var datasetDir = Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath,
+        app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<FoodDatasetOptions>>().Value.Path));
+    var productsFile = Path.Combine(datasetDir, OpenFoodFactsDatasetImporter.FileName);
+    if (File.Exists(productsFile))
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var importScope = app.Services.CreateScope();
+                await importScope.ServiceProvider.GetRequiredService<OpenFoodFactsDatasetImporter>().ImportAsync(productsFile, app.Lifetime.ApplicationStopping);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                app.Logger.LogError(ex, "Importing Open Food Facts products failed; brand searches use the online API meanwhile.");
+            }
+        });
+    }
 }
 
 app.UseCors();
