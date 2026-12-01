@@ -273,3 +273,49 @@ public class FoodMatcherTests
     public void Brand_CountsTowardsMatch() =>
         Assert.Equal(1.0, FoodMatcher.Score("prairie farms orange juice", "ORANGE JUICE", "PRAIRIE FARMS"), 2);
 }
+
+public class FoodSearchTextTests
+{
+    [Theory]
+    [InlineData("feijao", "%feija%")]
+    [InlineData("Feijão", "%feija%")]
+    [InlineData("carne moída", "%moid%")]   // "carne" says nothing about the food
+    [InlineData("pão francês", "%pao%")]
+    public void Patterns_AreAccentFree_AndStemmed(string query, string firstPattern) =>
+        Assert.Equal(firstPattern, FoodMatcher.SearchPatterns(query)[0]);
+
+    [Theory]
+    [InlineData("frnago grelhado", "frango grelhado")]
+    [InlineData("bananna", "banana")]
+    [InlineData("banana", "banana")]   // spelt right: unchanged
+    [InlineData("bana", "bana")]       // still typing: unchanged
+    [InlineData("xyzzy", "xyzzy")]     // nothing close: unchanged
+    public void Typos_AreCorrectedFromCandidateNames(string query, string expected) =>
+        Assert.Equal(expected, FoodMatcher.CorrectTypos(query, ["Frango, peito, grelhado", "Banana, prata, crua", "Banha de porco"]));
+
+    [Theory]
+    [InlineData("frango", "frnago", 1)]   // adjacent swap
+    [InlineData("banana", "bananna", 1)]
+    [InlineData("arroz", "feijao", 3)]    // stops counting past the limit
+    public void EditDistance_CountsSwapsAsOneEdit(string a, string b, int expected) =>
+        Assert.Equal(expected, FoodMatcher.EditDistance(a, b, 2));
+
+    [Theory]
+    [InlineData("arroz", "arroz tipo 1")]
+    [InlineData("arroz branco", "arroz branco tipo 1")]
+    [InlineData("arroz integral", "arroz integral")]
+    public void EverydayNames_GetTheTableWording(string query, string expected) =>
+        Assert.Equal(expected, FoodMatcher.ExpandAliases(query));
+
+    [Fact]
+    public void BaseName_IgnoresPreparation() =>
+        Assert.Equal(FoodMatcher.BaseName("Arroz, tipo 1, cru"), FoodMatcher.BaseName("Arroz, tipo 1, cozido"));
+
+    [Theory]
+    [InlineData("arroz branco", "Arroz, tipo 1, cozido", true)]
+    [InlineData("peito de frango", "Frango, peito, sem pele, grelhado", true)]
+    [InlineData("coca cola", "Beverages, THE COCA-COLA COMPANY, NOS", false)]
+    [InlineData("leite ninho", "Leite, de vaca, integral", true)]
+    public void NamedAfter_LooksAtTheFirstSegment(string query, string food, bool expected) =>
+        Assert.Equal(expected, FoodMatcher.NamedAfter(query, food));
+}

@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using PhotoRetention = Luma.Api.Application.PhotoRetention;
+using ExternalFoodSearchMemory = Luma.Api.Application.ExternalFoodSearchMemory;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using static Luma.Api.IntegrationTests.LumaApiFactory;
@@ -141,6 +142,7 @@ public class FoodLoggingApiTests(LumaApiFactory api)
     {
         var c = await User();
         api.Foods.Unavailable = true;
+        api.Services.GetRequiredService<ExternalFoodSearchMemory>().Clear(); // another test may have searched it already
         try
         {
             var draft = await Body(await c.PostAsJsonAsync("/api/meals/parse-text", new { text = "dragon fruit smoothie" }, Json));

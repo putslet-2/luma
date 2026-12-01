@@ -385,6 +385,126 @@ public static class FoodMatcher
         return f.Split(' ')[0] == q.Split(' ')[0] && f.Split(' ').Length == 1 ? 0.08 : 0;
     }
 
+    /// <summary>Lower-case without accents ("Feijão" → "feijao"), as the database's search text is stored.</summary>
+    public static string Fold(string s)
+    {
+        var decomposed = s.ToLowerInvariant().Normalize(System.Text.NormalizationForm.FormD);
+        return new string(decomposed.Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark).ToArray());
+    }
+
+    /// <summary>
+    /// Database LIKE patterns for a search: one per food word, accent-free and stemmed so gender and plural
+    /// forms match ("moída" finds "moído", "feijao" finds "Feijão").
+    /// </summary>
+    public static IReadOnlyList<string> SearchPatterns(string query) =>
+        SearchTerms(query).Select(Normalise).Where(t => t.Length > 0).Distinct()
+            .Select(t => "%" + t.Replace("%", "").Replace("_", "").Replace("\\", "") + "%").Where(p => p.Length > 2).ToList();
+
+    /// <summary>Everyday names that the reference tables word differently ("arroz branco" is TACO's "Arroz, tipo 1").</summary>
+    private static readonly (string[] When, string Add)[] Aliases =
+    [
+        (["arroz", "branc"], "tipo 1"),
+        (["pao", "sal"], "trigo frances"),
+        (["cafe", "preto"], "infusao"),
+        (["frango", "file"], "peito"),
+    ];
+
+    /// <summary>One-word searches mean the everyday version ("arroz" is white rice, "leite" is cow's milk).</summary>
+    private static readonly Dictionary<string, string> SingleWordAliases = new(StringComparer.Ordinal)
+    {
+        ["arroz"] = "tipo 1", ["frango"] = "peito sem pele", ["leite"] = "vaca integral", ["cafe"] = "infusao",
+        ["feijao"] = "carioca", ["pao"] = "trigo frances", ["carne"] = "bovina", ["queijo"] = "minas frescal",
+    };
+
+    /// <summary>The query with alias words added, used for ranking only.</summary>
+    public static string ExpandAliases(string query)
+    {
+        var tokens = Tokens(query);
+        var extra = Aliases.Where(a => a.When.All(w => tokens.Contains(w))).Select(a => a.Add).ToList();
+        var words = Split(query).Select(Fold).Where(w => !StopWords.Contains(w)).ToList();
+        if (words.Count == 1 && SingleWordAliases.TryGetValue(words[0], out var single)) extra.Add(single);
+        return extra.Count == 0 ? query : query + " " + string.Join(' ', extra);
+    }
+
+    /// <summary>The food's name without preparation words or numbers ("Arroz, tipo 1, cozido" → "arroz tipo"),
+    /// to find the raw and cooked versions of the same food.</summary>
+    public static string BaseName(string foodName) =>
+        string.Join(' ', Tokens(foodName).Where(t => !Preparation.ContainsKey(t) && !t.Any(char.IsDigit)));
+
+    /// <summary>"raw", "moist", "dry", "fried"… for the preparation words in a name (empty when none).</summary>
+    public static IReadOnlySet<string> PreparationOf(string text) =>
+        Tokens(text).Select(t => Preparation.GetValueOrDefault(t)).OfType<string>().ToHashSet();
+
+    /// <summary>
+    /// Replaces misspelt food words with the closest word from the candidate names ("frnago" → "frango",
+    /// "bananna" → "banana"). A word is only replaced when it matches no candidate as typed and a candidate
+    /// word is at most 1 edit away (2 for words of 6+ letters). Returns the query unchanged otherwise.
+    /// </summary>
+    public static string CorrectTypos(string query, IEnumerable<string> candidateNames)
+    {
+        var vocabulary = candidateNames.SelectMany(n => Split(n)).Select(Fold).Where(w => w.Length >= 3 && !w.Any(char.IsDigit))
+            .ToHashSet(StringComparer.Ordinal);
+        if (vocabulary.Count == 0) return query;
+        var stems = vocabulary.Select(Normalise).ToHashSet(StringComparer.Ordinal);
+        var changed = false;
+        var words = Split(query).Select(w =>
+        {
+            var folded = Fold(w);
+            // Leave words that are spelt like a candidate word, or that start one (still being typed: "bana").
+            if (folded.Length < 4 || StopWords.Contains(folded) || stems.Contains(Normalise(folded))
+                || vocabulary.Any(v => v.StartsWith(folded, StringComparison.Ordinal))) return w;
+            var limit = folded.Length >= 6 ? 2 : 1;
+            var best = vocabulary.Select(v => (v, d: EditDistance(folded, v, limit))).Where(x => x.d <= limit)
+                .OrderBy(x => x.d).ThenBy(x => Math.Abs(x.v.Length - folded.Length)).Select(x => x.v).FirstOrDefault();
+            if (best is null) return w;
+            changed = true;
+            return best;
+        }).ToList();
+        return changed ? string.Join(' ', words) : query;
+    }
+
+    /// <summary>Optimal string alignment distance (insertions, deletions, substitutions, adjacent swaps),
+    /// stopping early once it exceeds <paramref name="limit"/>.</summary>
+    public static int EditDistance(string a, string b, int limit)
+    {
+        if (Math.Abs(a.Length - b.Length) > limit) return limit + 1;
+        var d = new int[a.Length + 1, b.Length + 1];
+        for (var i = 0; i <= a.Length; i++) d[i, 0] = i;
+        for (var j = 0; j <= b.Length; j++) d[0, j] = j;
+        for (var i = 1; i <= a.Length; i++)
+        {
+            var rowMin = int.MaxValue;
+            for (var j = 1; j <= b.Length; j++)
+            {
+                var cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                var v = Math.Min(Math.Min(d[i - 1, j] + 1, d[i, j - 1] + 1), d[i - 1, j - 1] + cost);
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) v = Math.Min(v, d[i - 2, j - 2] + 1);
+                d[i, j] = v;
+                rowMin = Math.Min(rowMin, v);
+            }
+
+            if (rowMin > limit) return limit + 1;
+        }
+
+        return d[a.Length, b.Length];
+    }
+
+    /// <summary>
+    /// True when the food is named after the query's words: every food word of its first segment appears in the
+    /// query ("Arroz, tipo 1" for "arroz branco"; "Frango, peito" for "peito de frango"), unlike foods that only
+    /// mention them later ("Beverages, THE COCA-COLA COMPANY" for "coca cola").
+    /// </summary>
+    public static bool NamedAfter(string query, string foodName)
+    {
+        var head = Tokens(foodName.Split(',')[0]).Where(t => !Modifiers.Contains(t)).ToList();
+        var q = Tokens(query);
+        return head.Count > 0 && head.All(h => q.Any(t => Same(t, h)));
+    }
+
+    /// <summary>True when the query names any word of this brand ("coca cola" and "Coca-Cola").</summary>
+    public static bool NamesBrand(string query, string? brand) =>
+        brand is not null && Tokens(brand).Intersect(Tokens(query)).Any();
+
     private static IEnumerable<string> Split(string s) =>
         s.ToLowerInvariant().Split([' ', ',', '(', ')', '-', '/', '.', ';', ':', '\'', '"', '%'], StringSplitOptions.RemoveEmptyEntries);
 
@@ -392,10 +512,9 @@ public static class FoodMatcher
         Split(s).Where(t => !StopWords.Contains(t)).Select(Normalise).Where(t => t.Length > 0 && !GenericNouns.Contains(t)).Distinct().ToList();
 
     /// <summary>Lower-case, no accents, singular, and Portuguese/French gender endings removed.</summary>
-    private static string Normalise(string token)
+    public static string Normalise(string token)
     {
-        var decomposed = token.ToLowerInvariant().Normalize(System.Text.NormalizationForm.FormD);
-        var t = new string(decomposed.Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark).ToArray());
+        var t = Fold(token);
         if (t.Length > 3 && (t.EndsWith('s') || t.EndsWith('x'))) t = t[..^1];
         if (t.Length > 4 && (t.EndsWith('a') || t.EndsWith('o') || t.EndsWith('e'))) t = t[..^1];
         return t;

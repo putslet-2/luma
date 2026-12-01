@@ -107,6 +107,25 @@ public class OpenFoodFactsMappingTests
     [InlineData("""{"code":"1","product_name":"X","countries_tags":["en:france"],"nutriments":{"proteins_100g":5}}""")]           // no energy
     [InlineData("""{"code":"1","countries_tags":["en:france"],"nutriments":{"energy-kcal_100g":100}}""")]                         // no name
     public void UnusableProducts_AreSkipped(string json) => Assert.Null(Map(json));
+
+    [Fact]
+    public void SearchQuery_DropsQuerySyntax_AndFiltersCountries()
+    {
+        var q = OpenFoodFactsClient.SearchQuery("coca-cola: zero (lata) OR")!;
+        Assert.StartsWith("coca~1 cola~1 zero~1 lata~1 AND (", q);
+        Assert.Contains("countries:\"en:brazil\"", q);
+        Assert.Contains("countries:\"en:portugal\"", q);
+        Assert.Null(OpenFoodFactsClient.SearchQuery("\"*?"));
+    }
+
+    [Fact]
+    public void SearchApiCountries_AreRead()
+    {
+        // search.openfoodfacts.org names the field "countries" (not "countries_tags") and returns brands as a list.
+        var f = Map("""{"code":"5449000000996","product_name":"Coca-Cola Original","brands":["Coca-Cola"],"countries":["en:belgium","en:france"],"nutriments":{"energy-kcal_100g":42}}""");
+        Assert.NotNull(f);
+        Assert.Equal("Coca-Cola", f!.Brand);
+    }
 }
 
 [Collection(ApiCollection.Name)]
@@ -184,5 +203,64 @@ public class FoodSourceOrderTests(LumaApiFactory api)
         Assert.Equal("Gram", item.GetProperty("unit").GetString());
         Assert.Equal("3 × slice", item.GetProperty("portionDescription").GetString());
         Assert.Equal(83.16, item.GetProperty("nutrition").GetProperty("calories").GetDouble()); // Ciqual 69.3 kcal/100 g x 120 g
+    }
+}
+
+[Collection(ApiCollection.Name)]
+public class FoodSearchTests(LumaApiFactory api)
+{
+    /// <summary>Adds TACO-style foods with a name no other test uses, so results are predictable.</summary>
+    private async Task AddFoodsAsync(params (string Id, string Name, string? Brand, Guid Source, string DataType)[] foods)
+    {
+        using var scope = api.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<LumaDbContext>();
+        var now = api.Clock.GetUtcNow();
+        foreach (var f in foods)
+        {
+            if (db.Foods.Any(x => x.SourceFoodId == f.Id)) continue;
+            db.Foods.Add(new Food
+            {
+                FoodSourceId = f.Source, SourceFoodId = f.Id, SourceDataType = f.DataType, Name = f.Name, Brand = f.Brand,
+                RetrievedAt = now, CreatedAt = now, UpdatedAt = now,
+                Nutrients = [new FoodNutrient { Nutrient = NutrientKind.EnergyKcal, AmountPer100g = 50 }],
+            });
+        }
+
+        await db.SaveChangesAsync();
+    }
+
+    private static string[] Names(JsonElement results) => results.EnumerateArray().Select(r => r.GetProperty("name").GetString()!).ToArray();
+
+    [Fact]
+    public async Task Search_IgnoresAccents_AndListsCookedBeforeRaw()
+    {
+        await AddFoodsAsync(
+            ("search-t1", "Jabuticabá, crua", null, FoodSources.TacoId, "TACO"),
+            ("search-t2", "Jabuticabá, cozida", null, FoodSources.TacoId, "TACO"),
+            ("search-t3", "Jabuticabá caseira", "Marca Qualquer", FoodSources.OpenFoodFactsId, "Open Food Facts"));
+        var c = await api.NewUserAsync();
+
+        var plain = Names(await c.GetFromJsonAsync<JsonElement>("/api/foods/search?q=jabuticaba", Json));
+        Assert.Equal(["Jabuticabá, cozida", "Jabuticabá, crua", "Jabuticabá caseira"], plain.Take(3));
+
+        // Asking for raw puts raw first; the gender ending doesn't matter ("cru" vs "crua").
+        var raw = Names(await c.GetFromJsonAsync<JsonElement>("/api/foods/search?q=jabuticaba%20cru", Json));
+        Assert.Equal("Jabuticabá, crua", raw[0]);
+
+        // Naming the brand puts the branded product first.
+        var brand = Names(await c.GetFromJsonAsync<JsonElement>("/api/foods/search?q=jabuticaba%20marca%20qualquer", Json));
+        Assert.Equal("Jabuticabá caseira", brand[0]);
+    }
+
+    [Fact]
+    public async Task Search_FixesTypos()
+    {
+        await AddFoodsAsync(("search-t4", "Pequizeiro, fruto, cozido", null, FoodSources.TacoId, "TACO"));
+        var c = await api.NewUserAsync();
+
+        Assert.Contains("Pequizeiro, fruto, cozido", Names(await c.GetFromJsonAsync<JsonElement>("/api/foods/search?q=pequizerio", Json)));
+        Assert.Contains("Pequizeiro, fruto, cozido", Names(await c.GetFromJsonAsync<JsonElement>("/api/foods/search?q=pequizeirro", Json)));
+        // A word still being typed isn't "corrected" into something else.
+        Assert.Contains("Pequizeiro, fruto, cozido", Names(await c.GetFromJsonAsync<JsonElement>("/api/foods/search?q=pequiz", Json)));
     }
 }

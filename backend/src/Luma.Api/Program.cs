@@ -105,6 +105,7 @@ builder.Services.AddScoped<ProfileService>();
 builder.Services.AddScoped<NutritionTargetService>();
 builder.Services.AddScoped<WeeklyReviewService>();
 builder.Services.AddScoped<FoodService>();
+builder.Services.AddSingleton<ExternalFoodSearchMemory>();
 builder.Services.AddScoped<MealService>();
 builder.Services.AddScoped<QuickLoggingService>();
 builder.Services.AddScoped<MealSuggestionService>();

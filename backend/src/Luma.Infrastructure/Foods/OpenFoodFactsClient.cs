@@ -39,19 +39,58 @@ public sealed partial class OpenFoodFactsClient(HttpClient http, IOptions<OpenFo
 
     public const string Brazil = "en:brazil";
 
-    private const string Fields = "code,product_name,product_name_en,product_name_pt,product_name_fr,brands,quantity,serving_quantity,serving_size,countries_tags,nutriments";
+    private const string Fields = "code,product_name,product_name_en,product_name_pt,product_name_fr,brands,quantity,serving_quantity,serving_size,countries_tags,countries,nutriments";
 
+    /// <summary>Products whose nutriments are fetched per search (one product call each, run in parallel).</summary>
+    public const int ProductsPerSearch = 8;
+
+    /// <summary>
+    /// Two steps. search.openfoodfacts.org finds the most-scanned matching products sold in Europe or Brazil,
+    /// but no longer returns nutriments; the product API then supplies them. (The classic full-text search
+    /// still has nutriments but allows only ~10 calls a minute per server and answers 503 beyond that.)
+    /// </summary>
     public async Task<IReadOnlyList<ExternalFood>> SearchAsync(string query, int pageSize, CancellationToken ct)
     {
-        var url = $"{options.Value.SearchUrl.TrimEnd('/')}/search?q={Uri.EscapeDataString(query)}&page_size={Math.Min(100, pageSize * 3)}&fields={Fields}";
+        var q = SearchQuery(query);
+        if (q is null) return [];
+        var url = $"{options.Value.SearchUrl.TrimEnd('/')}/search?q={Uri.EscapeDataString(q)}&sort_by=-unique_scans_n"
+                  + $"&page_size={Math.Min(pageSize, ProductsPerSearch)}&fields=code";
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.UserAgent.ParseAdd(options.Value.UserAgent);
         using var response = await http.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
         using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
-        if (!doc.RootElement.TryGetProperty("hits", out var hits)) return [];
-        return hits.EnumerateArray().Select(Map).OfType<ExternalFood>().Take(pageSize).ToList();
+        if (!doc.RootElement.TryGetProperty("hits", out var hits) || hits.ValueKind != JsonValueKind.Array) return [];
+        var codes = hits.EnumerateArray().Select(h => Str(h, "code")).OfType<string>().Where(c => c.Length > 0).Distinct()
+            .Take(ProductsPerSearch).ToList();
+
+        // One failed product (rate limit, timeout) shouldn't lose the others.
+        var products = await Task.WhenAll(codes.Select(async code =>
+        {
+            try { return await LookupBarcodeAsync(code, ct); }
+            catch (Exception ex) when (ex is HttpRequestException or JsonException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+            {
+                return null;
+            }
+        }));
+        return products.OfType<ExternalFood>().ToList();
     }
+
+    /// <summary>The search-a-licious query: the user's words (query-syntax characters removed, one typo or
+    /// missing accent allowed), limited to products sold in Europe or Brazil. Null when no words are left.</summary>
+    public static string? SearchQuery(string query)
+    {
+        var words = QuerySyntax().Replace(query, " ").Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Where(w => !w.Equals("AND", StringComparison.Ordinal) && !w.Equals("OR", StringComparison.Ordinal) && !w.Equals("NOT", StringComparison.Ordinal))
+            .ToList();
+        if (words.Count == 0) return null;
+        var countries = string.Join(" OR ", EuropeanCountries.Append(Brazil).Select(c => $"countries:\"{c}\""));
+        // "~1" allows one edit per word, so words typed without accents still match ("requeijao" → "Requeijão").
+        return $"{string.Join(' ', words.Select(w => w.Length >= 3 ? w + "~1" : w))} AND ({countries})";
+    }
+
+    [GeneratedRegex(@"[+\-&|!(){}\[\]^""~*?:\\/<>=]")]
+    private static partial Regex QuerySyntax();
 
     public Task<IReadOnlyList<ExternalPortion>> GetPortionsAsync(string sourceFoodId, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<ExternalPortion>>([]); // the serving size, if any, comes with the product
@@ -73,7 +112,8 @@ public sealed partial class OpenFoodFactsClient(HttpClient http, IOptions<OpenFo
     /// <summary>Maps a product, or returns null when it isn't sold in Europe/Brazil or lacks energy per 100.</summary>
     public static ExternalFood? Map(JsonElement p)
     {
-        var countries = Strings(p, "countries_tags");
+        // The product API names the field "countries_tags"; the search API (search-a-licious) names it "countries".
+        var countries = Strings(p, "countries_tags").Concat(Strings(p, "countries")).ToHashSet();
         var european = countries.Any(EuropeanCountries.Contains);
         if (!european && !countries.Contains(Brazil)) return null;
 

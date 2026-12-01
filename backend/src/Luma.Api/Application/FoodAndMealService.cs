@@ -110,7 +110,7 @@ public sealed record DailyMealsResponse(DateOnly Date, IReadOnlyList<MealRespons
 public sealed record DailySummary(DateOnly Date, NutritionTotals Totals, int MealsLogged, bool MarkedComplete);
 
 /// <summary>Food database access: search, details with portions, barcode, user foods. Never uses AI.</summary>
-public sealed class FoodService(LumaDbContext db, IEnumerable<IFoodDataProvider> providers, TimeProvider clock, ILogger<FoodService> log)
+public sealed class FoodService(LumaDbContext db, IEnumerable<IFoodDataProvider> providers, TimeProvider clock, ILogger<FoodService> log, ExternalFoodSearchMemory recent)
 {
     /// <summary>True when the external database couldn't be reached during this request (e.g. rate limited).</summary>
     public bool ExternalSourceUnavailable { get; private set; }
@@ -118,22 +118,29 @@ public sealed class FoodService(LumaDbContext db, IEnumerable<IFoodDataProvider>
     private IQueryable<Food> Foods => db.Foods.Include(f => f.Source).Include(f => f.Nutrients).Include(f => f.Portions);
 
     /// <summary>
-    /// Searches name, alternate-language name and brand. Order: local verified datasets (Ciqual, TACO) and the
-    /// user's own foods, then Open Food Facts (packaged products, Europe/Brazil), then USDA only as a fallback
-    /// when nothing matched well. With <paramref name="cacheOnlyIfGoodMatch"/>, external sources are skipped
-    /// when a close local match already exists (keeps AI parsing fast and within external rate limits).
+    /// Searches name, alternate-language name and brand, ignoring accents, gender/plural endings and small typos.
+    /// Order: the user's own foods, then by <see cref="FoodMatcher.Rank"/> (official tables Ciqual/TACO before
+    /// packaged products, unless the query names the brand). External sources (Open Food Facts, then USDA as a
+    /// fallback) are only asked when no verified local food matches well, and the same query at most once per
+    /// <see cref="ExternalFoodSearchMemory.Interval"/>, since everything they return is cached locally.
     /// </summary>
-    public async Task<IReadOnlyList<Food>> SearchFoodsAsync(Guid userId, string query, CancellationToken ct, bool cacheOnlyIfGoodMatch = false)
+    public async Task<IReadOnlyList<Food>> SearchFoodsAsync(Guid userId, string query, CancellationToken ct, bool cacheOnlyIfGoodMatch = true)
     {
         query = query.Trim();
         if (query.Length < 2) return [];
 
-        var cached = await SearchCacheAsync(userId, query, ct);
-        double Best() => cached.Count == 0 ? 0 : cached.Max(f => Match(query, f));
-        var goodLocal = cached.Any(f => (f.Source?.IsVerified == true || f.CreatedByUserId == userId) && Match(query, f) >= 0.99);
+        var (cached, effective) = await SearchCacheAsync(userId, query, ct);
+        double Best() => cached.Count == 0 ? 0 : cached.Max(f => Match(effective, f));
+        // Only reference tables and the user's own foods count: a branded USDA product matching "coca cola"
+        // shouldn't stop the search for the products sold in Brazil and Europe.
+        var goodLocal = cached.Any(f => (IsReferenceFood(f) && (FoodMatcher.NamedAfter(effective, f.Name) || f.AlternateName is { } alt && FoodMatcher.NamedAfter(effective, alt))
+                                          || f.CreatedByUserId == userId) && Match(effective, f) >= 0.99);
+        var key = FoodMatcher.Fold(query);
+        var searchedRecently = recent.WasSearchedSince(key, clock.GetUtcNow() - ExternalFoodSearchMemory.Interval);
 
-        if (!(cacheOnlyIfGoodMatch && goodLocal))
+        if (!(cacheOnlyIfGoodMatch && goodLocal) && !searchedRecently)
         {
+            var anyFailed = false;
             foreach (var provider in providers)
             {
                 if (provider.IsFallback && Best() >= 0.6) continue;
@@ -141,49 +148,114 @@ public sealed class FoodService(LumaDbContext db, IEnumerable<IFoodDataProvider>
                 {
                     foreach (var ext in await provider.SearchAsync(query, 25, ct)) await UpsertAsync(ext, ct);
                     await db.SaveChangesAsync(ct);
-                    cached = await SearchCacheAsync(userId, query, ct);
+                    (cached, effective) = await SearchCacheAsync(userId, query, ct);
                 }
                 catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
                 {
-                    ExternalSourceUnavailable = true;
+                    anyFailed = ExternalSourceUnavailable = true;
                     log.LogWarning(ex, "Food source {Source} unavailable; continuing with other sources.", provider.SourceCode);
                 }
             }
+
+            if (!anyFailed) recent.Remember(key, clock.GetUtcNow());
         }
 
-        return cached.OrderByDescending(f => f.CreatedByUserId == userId)
-            .ThenByDescending(f => Match(query, f)).ThenByDescending(f => f.Source?.IsVerified == true).ThenBy(f => f.Name.Length).Take(30).ToList();
+        var ranking = FoodMatcher.ExpandAliases(effective);
+        // When the search names no preparation, list the cooked version of a food before its raw one
+        // ("Arroz, tipo 1, cozido" before "…, cru"): that is what people eat. Foods only sold raw keep their place.
+        var preparationNamed = FoodMatcher.PreparationOf(effective).Count > 0;
+        var cookedBases = preparationNamed ? [] : cached
+            .Where(f => FoodMatcher.PreparationOf(f.Name) is var p && p.Count > 0 && !p.Contains("raw"))
+            .Select(f => FoodMatcher.BaseName(f.Name)).ToHashSet();
+        double RawPenalty(Food f) =>
+            cookedBases.Count > 0 && FoodMatcher.PreparationOf(f.Name).Contains("raw") && cookedBases.Contains(FoodMatcher.BaseName(f.Name)) ? 0.03 : 0;
+        return cached
+            .Select(f => (f, rank: Rank(ranking, f) is var r && r > 0 ? r - RawPenalty(f) : 0))
+            .Where(x => x.rank > 0)
+            .OrderByDescending(x => x.f.CreatedByUserId == userId)
+            .ThenByDescending(x => x.rank).ThenBy(x => x.f.Name.Length)
+            .Take(30).Select(x => x.f).ToList();
     }
+
+    /// <summary>Generic foods from a composition table (Ciqual, TACO, USDA Foundation/SR Legacy/FNDDS), not products.</summary>
+    private static bool IsReferenceFood(Food f) =>
+        f.SourceDataType is "Ciqual" or "TACO" or "Foundation" or "SR Legacy" or "Survey (FNDDS)";
 
     /// <summary>Best token match on the food's name or its alternate-language name.</summary>
     public static double Match(string query, Food f) =>
         Math.Max(FoodMatcher.Score(query, f.Name, f.Brand), f.AlternateName is { } alt ? FoodMatcher.Score(query, alt, f.Brand) : 0);
 
+    /// <summary>Search order for one food: <see cref="FoodMatcher.Rank"/> on its name or alternate name. Unverified
+    /// products (Open Food Facts) rank below the official tables unless the search names their brand.</summary>
+    private static double Rank(string query, Food f)
+    {
+        var brandNamed = FoodMatcher.NamesBrand(query, f.Brand);
+        var rank = Math.Max(FoodMatcher.Rank(query, f.Name, f.Brand, f.SourceDataType, brandNamed),
+            f.AlternateName is { } alt ? FoodMatcher.Rank(query, alt, f.Brand, f.SourceDataType, brandNamed) : 0);
+        return rank > 0 && !brandNamed && f.Source?.IsVerified != true && f.CreatedByUserId is null ? rank - 0.08 : rank;
+    }
+
     public async Task<IReadOnlyList<FoodResponse>> SearchAsync(Guid userId, string query, CancellationToken ct, string language = "en") =>
         (await SearchFoodsAsync(userId, query, ct)).Select(f => ToResponse(f, language)).ToList();
 
     /// <summary>
-    /// Local candidates: foods containing the query's main word (its first term) in the name, alternate-language
-    /// name or brand. Requiring every word would miss table names that phrase things differently
-    /// ("arroz branco" vs TACO's "Arroz, tipo 1, cozido"); the matcher ranks the candidates afterwards.
-    /// Foods containing all the words are taken first so they are never crowded out.
+    /// Local candidates, compared on <c>nutrition.food_search_text</c> (lower case, no accents) with stemmed
+    /// words, so "feijao" finds "Feijão" and "carne moida" finds "moído". Foods containing every word come
+    /// first; then foods containing the main word, since tables phrase things differently ("arroz branco" vs
+    /// TACO's "Arroz, tipo 1, cozido"). When nothing matches the words as typed, similar-looking foods are
+    /// fetched and misspelt words are corrected against them ("frnago" → "frango"). Returns the candidates and
+    /// the query to rank them with (corrected when needed).
     /// </summary>
-    private async Task<List<Food>> SearchCacheAsync(Guid userId, string query, CancellationToken ct)
+    private async Task<(List<Food> Foods, string Query)> SearchCacheAsync(Guid userId, string query, CancellationToken ct, bool correctTypos = true)
     {
-        var words = FoodMatcher.SearchTerms(query).Select(w => "%" + w.Replace("%", "").Replace("_", "") + "%").Take(5).ToList();
-        if (words.Count == 0) return [];
-        var visible = Foods.AsNoTracking().Where(f => f.CreatedByUserId == null || f.CreatedByUserId == userId);
+        var patterns = FoodMatcher.SearchPatterns(query).Take(5).ToArray();
+        if (patterns.Length == 0) return ([], query);
+        var first = patterns[0];
+        var folded = FoodMatcher.Fold(query);
 
-        IQueryable<Food> Containing(IQueryable<Food> q, string w) =>
-            q.Where(f => EF.Functions.ILike(f.Name, w) || (f.AlternateName != null && EF.Functions.ILike(f.AlternateName, w))
-                         || (f.Brand != null && EF.Functions.ILike(f.Brand, w)));
+        var ids = await db.Database.SqlQuery<Guid>($"""
+            SELECT "Id" AS "Value" FROM (
+              (SELECT "Id", 0 AS tier FROM nutrition.foods
+               WHERE ("CreatedByUserId" IS NULL OR "CreatedByUserId" = {userId})
+                 AND nutrition.food_search_text("Name", "AlternateName", "Brand") LIKE ALL ({patterns})
+               LIMIT 150)
+              UNION ALL
+              (SELECT "Id", 1 AS tier FROM nutrition.foods
+               WHERE ("CreatedByUserId" IS NULL OR "CreatedByUserId" = {userId})
+                 AND nutrition.food_search_text("Name", "AlternateName", "Brand") LIKE {first}
+               ORDER BY public.word_similarity({folded}, nutrition.food_search_text("Name", "AlternateName", "Brand")) DESC
+               LIMIT 300)
+            ) c
+            """).ToListAsync(ct);
 
-        var all = visible;
-        foreach (var w in words) all = Containing(all, w);
-        var strict = await all.Take(150).ToListAsync(ct);
-        var broad = await Containing(visible, words[0]).Take(300).ToListAsync(ct);
-        return strict.Concat(broad).DistinctBy(f => f.Id).ToList();
+        var foods = await LoadAsync(ids.Distinct().ToList(), ct);
+        if (!correctTypos) return (foods, query);
+        if (foods.Any(f => Match(query, f) >= 0.99))
+        {
+            // Found, but maybe only by a prefix of a misspelt word ("bananna" starts with "banan").
+            var fixedQuery = FoodMatcher.CorrectTypos(query, foods.SelectMany(f => new[] { f.Name, f.AlternateName ?? "" }));
+            return (foods, fixedQuery);
+        }
+
+        // Nothing contains every word as typed: look for similar spellings.
+        var similarIds = await db.Database.SqlQuery<Guid>($"""
+            SELECT "Id" AS "Value" FROM nutrition.foods
+            WHERE ("CreatedByUserId" IS NULL OR "CreatedByUserId" = {userId})
+              AND public.word_similarity({folded}, nutrition.food_search_text("Name", "AlternateName", "Brand")) >= 0.35
+            ORDER BY public.word_similarity({folded}, nutrition.food_search_text("Name", "AlternateName", "Brand")) DESC
+            LIMIT 80
+            """).ToListAsync(ct);
+        var similar = await LoadAsync(similarIds.Except(foods.Select(f => f.Id)).ToList(), ct);
+        var corrected = FoodMatcher.CorrectTypos(query, similar.Concat(foods).SelectMany(f => new[] { f.Name, f.AlternateName ?? "" }));
+        if (corrected == query) return (foods.Concat(similar).ToList(), query);
+
+        // Search again with the corrected words, so foods the similarity query missed are found too.
+        var (again, _) = await SearchCacheAsync(userId, corrected, ct, correctTypos: false);
+        return (again.Concat(similar).DistinctBy(f => f.Id).ToList(), corrected);
     }
+
+    private async Task<List<Food>> LoadAsync(List<Guid> ids, CancellationToken ct) =>
+        ids.Count == 0 ? [] : await Foods.AsNoTracking().AsSplitQuery().Where(f => ids.Contains(f.Id)).ToListAsync(ct);
 
     /// <summary>Food with its standard portions, fetched from the source the first time.</summary>
     public async Task<Food> GetFoodAsync(Guid userId, Guid foodId, CancellationToken ct)
@@ -598,4 +670,22 @@ public sealed class MealService(LumaDbContext db, FoodService foods, IPhotoStore
         i.EntryMethod, i.PortionIsEstimate, i.CookingMethod);
 
     public static MealResponse ToResponse(Meal m) => new(m.Id, m.Date, m.Type, m.Items.OrderBy(i => i.CreatedAt).Select(ToResponse).ToList(), NutritionTotals.Sum(m.Items));
+}
+
+/// <summary>Queries recently sent to the external food sources (a singleton). Their results are cached in the
+/// database, so asking again within <see cref="Interval"/> would only spend the sources' rate limits.</summary>
+public sealed class ExternalFoodSearchMemory
+{
+    public static readonly TimeSpan Interval = TimeSpan.FromHours(12);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> searches = new();
+
+    public bool WasSearchedSince(string query, DateTimeOffset since) => searches.TryGetValue(query, out var at) && at >= since;
+
+    public void Remember(string query, DateTimeOffset at)
+    {
+        if (searches.Count > 5000) searches.Clear();
+        searches[query] = at;
+    }
+
+    public void Clear() => searches.Clear();
 }

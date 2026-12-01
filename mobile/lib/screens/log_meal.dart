@@ -233,6 +233,11 @@ class _FoodSearchPanelState extends State<FoodSearchPanel> {
         controller: _query,
         autofocus: widget.initialQuery.isEmpty && !widget.scanOnOpen,
         onChanged: _onChanged,
+        textInputAction: TextInputAction.search,
+        onSubmitted: (q) {
+          _debounce?.cancel();
+          _search(q);
+        },
         decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: context.t('searchFoods')),
       ),
       ErrorLine(_error),
